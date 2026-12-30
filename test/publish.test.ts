@@ -97,7 +97,7 @@ for (const [version, tag] of [
             });
           } else if (first === 'different' || second === 'different') {
             await assert.rejects(attempt, (error: Error) => {
-              assert.match(error.message, /integrity.*Re-run failed jobs.*original run.*new version/);
+              assert.match(error.message, /integrity.*Re-run failed jobs.*original run.*new version\.$/);
               assert.doesNotMatch(error.message, /dispatch/i);
               return true;
             });
