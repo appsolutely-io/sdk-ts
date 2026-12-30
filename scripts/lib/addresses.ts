@@ -1,4 +1,4 @@
-import { target, unsupported } from './operations.ts';
+import { target } from './route-shape.ts';
 import type { OpenAPI3 } from 'openapi-typescript';
 
 const pages = new Set([
@@ -38,15 +38,21 @@ const nonPages = new Set([
   'OfrepEventStream.endpoint.origin',
 ]);
 
-function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 export function classifications(): Set<string> {
   return new Set([...pages, ...nonPages]);
 }
 
-export function inventory(document: OpenAPI3, schema: unknown, location: string, unused: Set<string>) {
+function describesAddress(description: unknown): boolean {
+  return typeof description === 'string' && /absolute\s+URL/i.test(description);
+}
+
+export function inventory(
+  document: OpenAPI3,
+  schema: unknown,
+  location: string,
+  unused: Set<string>,
+  header?: { name: string; description: string | undefined },
+) {
   const unclassified = new Set<string>();
   const active = new Set<string>();
   let page = false;
@@ -55,74 +61,43 @@ export function inventory(document: OpenAPI3, schema: unknown, location: string,
 
   // References change the owner of child properties, not the name of the field being classified.
   function visit(node: unknown, owner: string, field: string, name: string): void {
-    if (typeof node === 'boolean') return;
-    const place = `${location} (${owner})`;
-    if (!object(node)) unsupported(place, 'schema shape');
-    const address = typeof node.format === 'string' && /^uri(?:-reference)?$/i.test(node.format);
+    const value = typeof node === 'boolean' ? {} : (node as Record<string, unknown>);
+    const address = value.format === 'uri' || value.format === 'uri-reference';
     if (address) uri = true;
-    if (node['x-aio-sensitive'] === true) sensitive = true;
+    if (value['x-aio-sensitive'] === true) sensitive = true;
     unused.delete(field);
     if (pages.has(field)) page = true;
     else if (
       !nonPages.has(field) &&
-      (address ||
-        /(?:^url$|^link$|_url$|_uri$)/i.test(name) ||
-        (typeof node.description === 'string' && /absolute\s+URL/i.test(node.description)))
+      (address || /(?:^url$|^link$|_url$|_uri$)/i.test(name) || describesAddress(value.description))
     )
       unclassified.add(field);
-
-    for (const [key, value] of Object.entries(node)) {
-      switch (key) {
-        case '$ref': {
-          if (typeof value !== 'string') unsupported(place, key);
-          if (active.has(value)) break;
-          active.add(value);
-          const component = /^#\/components\/schemas\/([^/]+)$/.exec(value)?.[1];
-          visit(target(document, value, place), component ?? owner, field, name);
-          active.delete(value);
-          break;
-        }
-        case 'properties':
-          if (!object(value)) unsupported(place, key);
-          for (const [child, nested] of Object.entries(value)) {
-            const path = `${owner}.${child}`;
-            visit(nested, path, path, child);
-          }
-          break;
-        case 'oneOf':
-        case 'anyOf':
-        case 'allOf':
-          if (!Array.isArray(value)) unsupported(place, key);
-          for (const child of value) visit(child, owner, field, name);
-          break;
-        case 'not':
-          visit(value, owner, field, name);
-          break;
-        case 'items':
-        case 'additionalProperties':
-          visit(value, `${owner}[]`, field, name);
-          break;
-        case 'type':
-        case 'format':
-        case 'description':
-        case 'x-aio-sensitive':
-        case 'required':
-        case 'enum':
-        case 'const':
-        case 'default':
-        case 'pattern':
-        case 'minItems':
-        case 'maxItems':
-        case 'minLength':
-        case 'maxLength':
-        case 'minimum':
-        case 'maximum':
-          break;
-        default:
-          unsupported(place, key);
-      }
+    if (typeof value.$ref === 'string') {
+      const ref = value.$ref;
+      // A recursive component can expose a scalar address under a different property.
+      const edge = JSON.stringify([ref, field]);
+      if (active.has(edge)) return;
+      active.add(edge);
+      const component = /^#\/components\/schemas\/([^/]+)$/.exec(ref)?.[1];
+      visit(target(document, ref, location), component ?? ref, field, name);
+      active.delete(edge);
+    }
+    for (const [child, nested] of Object.entries(value.properties ?? {})) {
+      const path = `${owner}.${child}`;
+      visit(nested, path, path, child);
+    }
+    for (const branches of [value.oneOf, value.anyOf, value.allOf]) {
+      if (Array.isArray(branches)) for (const child of branches) visit(child, owner, field, name);
+    }
+    if (value.not !== undefined) visit(value.not, owner, field, name);
+    for (const child of [value.items, value.additionalProperties]) {
+      if (child !== undefined) visit(child, `${owner}[]`, field, name);
     }
   }
-  if (schema !== undefined) visit(schema, location, location, location);
+  if (schema !== undefined) visit(schema, location, location, header?.name ?? location);
+  if (header) {
+    if (uri) unclassified.delete(location);
+    else if (describesAddress(header.description)) unclassified.add(location);
+  }
   return { page, sensitive, uri, unclassified: [...unclassified] };
 }

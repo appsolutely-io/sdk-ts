@@ -3,6 +3,7 @@ import { relative } from 'node:path';
 import openapiTS, { astToString, type OpenAPI3 } from 'openapi-typescript';
 import { parse } from 'yaml';
 import { operations } from './operations.ts';
+import { validateRoutes } from './route-shape.ts';
 import { routeIndex } from './routes.ts';
 import { GENERATED_FILE, ROUTES_FILE } from './spec.ts';
 
@@ -26,8 +27,10 @@ async function clientSchema(document: OpenAPI3): Promise<string> {
   );
 }
 
-export function generateSchema(text: string): Promise<string> {
-  return clientSchema(parse(text));
+export async function generateSchema(text: string): Promise<string> {
+  const document: OpenAPI3 = parse(text);
+  validateRoutes(document);
+  return clientSchema(document);
 }
 
 export async function generatedFiles(text: string): Promise<Map<string, string>> {

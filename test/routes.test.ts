@@ -115,7 +115,7 @@ function fixture(schema: SchemaObject | ReferenceObject): OpenAPI3 {
         },
       },
       parameters: { Id: { name: 'id', in: 'path', required: true, schema: { type: 'string' } } },
-      requestBodies: { Form: { content: { 'application/x-www-form-urlencoded': {} } } },
+      requestBodies: { Form: { content: { 'application/x-www-form-urlencoded': { schema: { type: 'object' } } } } },
       responses: { Error: { description: 'Error', ...json(schema), headers: { 'X-Next': ref('headers/Next') } } },
       headers: { Next: { schema: { type: 'string', format: 'uri' } } },
     },
@@ -151,7 +151,7 @@ test('keeps sensitive header declarations for redaction and reports address inpu
   );
   doc.components!.headers = { Next: { schema: { type: 'string' }, 'x-aio-sensitive': true } };
   const result = routeIndex(doc);
-  assert.ok(result.unclassified.some((issue) => issue.includes('target_uri')));
+  assert.ok(result.unclassified.some((issue) => /submit.*target_uri/.test(issue)));
   assert.deepEqual(result.routes[0]?.sensitiveHeaders, ['Accept']);
   assert.deepEqual(result.routes[0]?.responses['422']?.sensitiveHeaders, ['X-Next']);
 });
@@ -166,7 +166,7 @@ test('a member credential cannot satisfy a backend requirement in the same secur
 
 test('refuses ambiguous or absent identities before emitting an index', () => {
   const doc = fixture({ type: 'string' });
-  doc.paths!['/api/v1'] = { get: { operationId: 'submit', responses: {} } };
+  doc.paths!['/api/v1'] = { get: { operationId: 'submit', responses: { 204: { description: 'Empty' } } } };
   assert.throws(() => routeIndex(doc), /duplicate operationId.*GET \/api\/v1/);
   doc.paths!['/api/v1'] = { get: { responses: {} } };
   assert.throws(() => routeIndex(doc), /Missing.*operationId.*GET \/api\/v1/);
@@ -206,6 +206,7 @@ for (const [name, field] of Object.entries({
     const doc = fixture({
       type: 'object',
       allOf: [
+        { type: 'object' },
         { type: 'object', properties: { detail: { type: 'array', items: { type: 'object', oneOf: [shared] } } } },
       ],
     });
@@ -240,6 +241,9 @@ test('a shared schema used by an input and a backend still fails on a member res
   const doc = fixture(shared);
   doc.components!.schemas = { Assets: { type: 'object', properties: { cover_uri: { type: 'string' } } } };
   doc.components!.requestBodies = { Form: json(shared) };
+  const inputOnly = structuredClone(doc);
+  inputOnly.components!.responses = { Error: { description: 'Error' } };
+  assert.ok(routeIndex(inputOnly).unclassified.some((issue) => /submit.*Assets.cover_uri/.test(issue)));
   doc.paths = {
     '/api/v1/backend': {
       get: {
@@ -332,10 +336,14 @@ test('refuses a reference sibling even in the middle of a parameter chain', asyn
   await assert.rejects(generateSchema(stringify(doc)), /submit.*parameter.*\$ref.*description/);
 });
 
-test('a schema reads both the reference and its sibling constraints', () => {
-  const doc = fixture({ type: 'object', properties: { image: { ...ref('schemas/Image'), format: 'uri' } } });
+test('a schema reference cannot hide a format override and retains its own address description', () => {
+  const image = ref('schemas/Image');
+  const doc = fixture({ type: 'object', properties: { image } });
   doc.components!.schemas = { Image: { type: 'string' } };
-  assert.throws(() => routeIndex(doc), /submit 422.*image/);
+  Object.assign(image, { description: 'Absolute URL of the image' });
+  assert.throws(() => routeIndex(doc), /Unclassified.*submit 422.*image/s);
+  Object.assign(image, { format: 'uri' });
+  assert.throws(() => routeIndex(doc), /submit 422.*image.*\$ref sibling.*format/);
 });
 
 test('refuses unknown path item methods', () => {
@@ -407,7 +415,7 @@ test('only successful realtime answers with sensitive fields prevent forwarding'
 function pathItem(operationId: string, name: string) {
   return {
     parameters: [{ in: 'path', name, required: true, schema: { type: 'string' } } as const],
-    get: { operationId, responses: {} },
+    get: { operationId, responses: { 204: { description: 'Empty' } } },
   };
 }
 
@@ -443,4 +451,138 @@ test('generation refuses stale page and non-page classifications', async () => {
   delete schema.properties.url;
   delete schema.properties.return_url;
   await assert.rejects(generatedFiles(stringify(doc)), /Unused.*PortalSession\.return_url.*PortalSession\.url/s);
+});
+
+function submission() {
+  const doc = fixture({ type: 'string' });
+  const resource = doc.components!.pathItems!.Resource!;
+  assert.ok('post' in resource && resource.post && !('$ref' in resource.post));
+  return { doc, operation: resource.post };
+}
+
+for (const requires of [['realtime'], 'realtime-hub']) {
+  test(`refuses unreadable realtime requirements (${JSON.stringify(requires)})`, () => {
+    const { doc, operation } = submission();
+    Object.assign(operation, { 'x-aio-requires': requires });
+    assert.throws(() => routeIndex(doc), /submit.*x-aio-requires/);
+  });
+}
+
+test('refuses string sensitivity flags and non-numeric response statuses', () => {
+  const { doc, operation } = submission();
+  operation['x-aio-requires'] = 'realtime';
+  const credential = { type: 'string', 'x-aio-sensitive': 'true' } as const;
+  operation.responses!['200'] = { description: 'Credential', ...json(credential) };
+  assert.throws(() => routeIndex(doc), /submit 200.*x-aio-sensitive/);
+  delete operation.responses!['200'];
+  operation.responses!.default = { description: 'Credential', ...json({ type: 'string', 'x-aio-sensitive': true }) };
+  assert.throws(() => routeIndex(doc), /submit.*default/);
+});
+
+test('a sensitive realtime success header excludes forwarding even without content', () => {
+  const { doc, operation } = submission();
+  operation['x-aio-requires'] = 'realtime';
+  doc.components!.headers = { Next: { schema: { type: 'string' }, 'x-aio-sensitive': true } };
+  assert.equal(routeIndex(doc).routes[0]?.access, 'member');
+  operation.responses!['204'] = { description: 'Empty', headers: { 'X-Key': ref('headers/Next') } };
+  assert.equal(routeIndex(doc).routes[0]?.access, 'push');
+});
+
+for (const key of ['x-aio-backend-only', 'servers', 'callbacks']) {
+  test(`refuses unsupported operation restrictions in ${key}`, () => {
+    const { doc, operation } = submission();
+    Object.assign(operation, { [key]: true });
+    assert.throws(() => routeIndex(doc), new RegExp(`submit.*${key}`));
+  });
+}
+
+test('request bodies and media types cannot conceal restrictions or omit the response schema', () => {
+  const { doc, operation } = submission();
+  operation.requestBody = { ...json(uri), 'x-aio-sensitive': true };
+  assert.throws(() => routeIndex(doc), /submit.*requestBody.*x-aio-sensitive/);
+  delete operation.requestBody;
+  const media = json(uri);
+  operation.responses!['200'] = { description: 'Credential', ...media };
+  Object.assign(media.content['application/json'], { 'x-aio-sensitive': true });
+  assert.throws(() => routeIndex(doc), /submit 200.*application\/json.*x-aio-sensitive/);
+  operation.responses!['200'] = { description: 'Empty', content: { 'application/json': {} } };
+  assert.throws(() => routeIndex(doc), /Missing schema.*submit 200.*application\/json/);
+});
+
+test('boolean property schemas cannot conceal a named address', () => {
+  const properties = { cover_url: { type: 'string' } } as const;
+  Object.assign(properties, { cover_url: true });
+  const doc = fixture({ type: 'object', properties });
+  assert.throws(() => routeIndex(doc), /submit 422.*cover_url/);
+  doc.paths = { '/outside/{id}': ref('pathItems/Resource') };
+  assert.ok(routeIndex(doc).unclassified.some((issue) => /submit 422.*cover_url/.test(issue)));
+});
+
+test('an absolute URL in a header needs a declared URI format', () => {
+  const doc = fixture({ type: 'string' });
+  doc.components!.headers = { Next: { schema: { type: 'string', description: 'Absolute URL of the next page' } } };
+  assert.throws(() => routeIndex(doc), /Unclassified.*submit 422.*X-Next/s);
+  doc.components!.headers.Next = { description: 'Absolute URL of the next page', schema: { type: 'string' } };
+  assert.throws(() => routeIndex(doc), /Unclassified.*submit 422.*X-Next/s);
+});
+
+test('a recursive address is classified again under its new property name', () => {
+  const node = ref('schemas/Node');
+  const doc = fixture(node);
+  doc.components!.schemas = {};
+  Object.assign(doc.components!.schemas, { Node: { anyOf: [uri, { type: 'object', properties: { thumb: node } }] } });
+  assert.throws(() => routeIndex(doc), /submit 422.*Node.thumb/);
+});
+
+for (const segment of ['{x}.json', '{x', 'x}', '%6De', '/me', 'me/']) {
+  test(`refuses noncanonical path segment ${segment}`, () => {
+    const doc = fixture({ type: 'string' });
+    doc.paths = { [`/api/v1/${segment}`]: pathItem('lookup', 'x') };
+    assert.throws(() => routeIndex(doc), /lookup.*segment/);
+  });
+}
+
+for (const schema of [
+  { allOf: [{ type: 'string', format: 'uuid' }] },
+  { type: 'string', format: 'UUID' },
+  { type: 'integer' },
+]) {
+  test(`does not downgrade path validation for ${JSON.stringify(schema)}`, () => {
+    const { doc, operation } = submission();
+    Object.assign(operation.parameters![0]!, { schema });
+    assert.throws(() => routeIndex(doc), /submit.*parameter.*schema/);
+  });
+}
+
+for (const location of ['cookie', 'header'] as const) {
+  test(`refuses a required ${location} the server cannot forward`, () => {
+    const { doc, operation } = submission();
+    operation.parameters!.push({ in: location, name: 'X-Shop', required: true, schema: { type: 'string' } });
+    assert.throws(() => routeIndex(doc), /submit.*X-Shop/);
+  });
+}
+
+test('optional cookies are also unsupported, while required forwarding headers are case insensitive', () => {
+  const { doc, operation } = submission();
+  operation.parameters!.push({ in: 'cookie', name: 'sid', required: false, schema: { type: 'string' } });
+  assert.throws(() => routeIndex(doc), /submit.*sid/);
+  operation.parameters!.pop();
+  operation.parameters!.push({ in: 'header', name: 'IF-MATCH', required: true, schema: { type: 'string' } });
+  assert.equal(routeIndex(doc).routes[0]?.id, 'submit');
+});
+
+test('rejects unknown address formats and follows negated schemas', () => {
+  assert.throws(() => routeIndex(fixture({ type: 'string', format: 'iri' })), /submit 422.*format/);
+  assert.throws(
+    () => routeIndex(fixture(Object.assign({ type: 'object' } as const, { not: { properties: { picture: uri } } }))),
+    /Unclassified.*picture/s,
+  );
+});
+
+test('rejects reference-only cycles and external references', () => {
+  const doc = fixture(ref('schemas/A'));
+  doc.components!.schemas = {};
+  Object.assign(doc.components!.schemas, { A: ref('schemas/B'), B: ref('schemas/A') });
+  assert.throws(() => routeIndex(doc), /submit 422.*cyclic/);
+  assert.throws(() => routeIndex(fixture({ $ref: 'other.yaml#/Image' })), /submit 422.*non-local/);
 });

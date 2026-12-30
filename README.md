@@ -154,7 +154,7 @@ pnpm verify
 
 `src/generated/` is never edited by hand. To follow a new aio document, repin and regenerate. The internal index covers `/api/v1` and its descendants. Generation rejects unclassified address fields reachable in public or member responses and reports those confined to other operations, inputs or webhooks. Classify each address in `scripts/lib/addresses.ts` under `pages` for page destinations or `nonPages` for other addresses. Remove classifications that the document no longer uses. Neither package exports the index.
 
-The generator checks [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) path templates against their declared parameters and rejects ambiguous routes and unsupported fields. Review new schema keywords before allowing them so that nested addresses and sensitive properties stay visible. Any sensitive property in a successful realtime response excludes that operation from forwarding.
+Before building the index, the generator checks each versioned path and its referenced objects against the supported subset of [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html). It rejects unknown fields and formats, unsupported parameter shapes, and ambiguous paths. Each placeholder must occupy a whole segment. Review new fields in `scripts/lib/route-shape.ts` before allowing them so that nested addresses and sensitive properties stay visible. A sensitive body field or header in a successful realtime response excludes the operation from forwarding.
 
 ## Release
 
