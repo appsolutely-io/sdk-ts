@@ -279,6 +279,8 @@ esac
 
 interface Step {
   id?: string;
+  if?: string;
+  'continue-on-error'?: boolean;
   run?: string;
   uses?: string;
   with?: { name: string; path: string; 'include-hidden-files'?: boolean; 'if-no-files-found'?: string };
@@ -288,12 +290,27 @@ interface Step {
 const workflow = parse(readFileSync('.github/workflows/release.yml', 'utf8')) as {
   concurrency: { group: string; 'cancel-in-progress': boolean };
   jobs: {
-    release: { outputs: { dist_tag: string }; steps: Step[] };
+    release: { if: string; outputs: { dist_tag: string }; steps: Step[] };
     publish: { needs: string; 'runs-on': string; permissions: Record<string, string>; steps: Step[] };
   };
 };
 const { release, publish } = workflow.jobs;
 const upload = release.steps.find((step) => step.uses?.startsWith('actions/upload-artifact'))?.with;
+
+test('only the default branch can upload packages after all release checks pass', () => {
+  assert.equal(release.if, "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
+  assert.ok(upload);
+  const beforeUpload = release.steps.slice(
+    0,
+    release.steps.findIndex((step) => step.with === upload),
+  );
+  const checks = beforeUpload.flatMap((step) =>
+    step.if === undefined && !step['continue-on-error'] ? (step.run?.split(' && ') ?? []) : [],
+  );
+  for (const check of ['pnpm verify', 'pnpm check:publishable --aio-tag "$AIO_TAG"', 'node scripts/check-alias.ts']) {
+    assert.ok(checks.includes(check), `Missing required check before upload: ${check}`);
+  }
+});
 
 test('release artifacts are visible to the uploader and required before recording', () => {
   assert.ok(upload);
