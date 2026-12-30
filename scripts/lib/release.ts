@@ -99,14 +99,18 @@ export function decideRelease(state: ReleaseState): ReleaseDecision {
     return refuse(`${state.version} is not a package version (X.Y.Z or X.Y.Z-prerelease)`);
   }
   const recorded = state.manifestVersion === state.version && state.headTags.includes(`v${state.version}`);
-  if (!recorded && state.versionTagged) {
-    return refuse(`v${state.version} is already tagged at another commit. ${RETRY_ADVICE}`);
-  }
   const newer = newerPublication(state.version, [...state.published, ...state.aliasPublished]);
   if (newer) return refuse(newer);
   const main = state.published.includes(state.version);
   const alias = state.aliasPublished.includes(state.version);
-  if ((main && alias) || (!recorded && (main || alias))) {
+  const complete = main && alias;
+  if (!recorded && state.versionTagged && !complete) {
+    return refuse(
+      `v${state.version} is already tagged at another commit. ${RETRY_ADVICE}. ` +
+        'You can also dispatch again with the same inputs if the recorded commit is still at the tip of the default branch and at least one package is missing.',
+    );
+  }
+  if (complete || (!recorded && (main || alias))) {
     return refuse(`version ${state.version} is already on npm`);
   }
   if (recorded) {
@@ -130,7 +134,7 @@ export function decideRelease(state: ReleaseState): ReleaseDecision {
 
 export function newerPublication(version: string, published: string[]): string | null {
   const newer = published.find((candidate) => compareVersions(version, candidate) < 0);
-  return newer === undefined ? null : `${version} is not newer than the published ${newer}`;
+  return newer === undefined ? null : `${version} is not newer than the published ${newer}. Choose a higher version.`;
 }
 
 export interface WatchVerdict {

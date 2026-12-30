@@ -81,6 +81,27 @@ test('a version already tagged at another commit is refused, not regenerated', (
   const result = decideRelease(movedOn);
   assert.equal(result.mode, 'refuse');
   assert.match(result.reason, /already tagged at another commit.*Re-run failed jobs.*original run.*new version/);
+  assert.match(
+    result.reason,
+    /dispatch again with the same inputs.*recorded commit.*tip of the default branch.*package is missing/i,
+  );
+});
+
+test('a stale run cannot resume a superseded or complete publication by dispatching again', () => {
+  const tagged = state({ versionTagged: true, published: ['0.2.0'] });
+  for (const partial of [tagged, { ...tagged, published: [], aliasPublished: tagged.published }]) {
+    const result = decideRelease(partial);
+    assert.equal(result.mode, 'refuse');
+    assert.match(result.reason, /dispatch again with the same inputs/i);
+  }
+  const complete = decideRelease({ ...tagged, aliasPublished: ['0.2.0'] });
+  assert.equal(complete.mode, 'refuse');
+  assert.match(complete.reason, /already on npm/);
+  assert.doesNotMatch(complete.reason, /Re-run|dispatch/i);
+  const stale = decideRelease({ ...tagged, aliasPublished: ['0.2.1'] });
+  assert.equal(stale.mode, 'refuse');
+  assert.match(stale.reason, /published 0\.2\.1.*choose a higher version/i);
+  assert.doesNotMatch(stale.reason, /Re-run|dispatch/i);
 });
 
 test('an aio tag older than the pin is refused', () => {
@@ -222,7 +243,7 @@ esac
       assert.match(result.stderr, /Usage: pnpm release:decide/);
     }
     for (const [checkout, version, reason] of [
-      ['.', '0.1.9', /published 0.2.0-next.0/],
+      ['.', '0.1.9', /published 0\.2\.0-next\.0.*choose a higher version/i],
       ['.', '0.2.1', /already tagged/],
       ['missing', '0.2.0', /does not contain the pinned commit/],
     ] as const) {

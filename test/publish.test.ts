@@ -85,9 +85,17 @@ for (const [version, tag] of [
           if (first === 'error' || second === 'error') {
             await assert.rejects(attempt, /503/);
           } else if (newer !== 'neither') {
-            await assert.rejects(attempt, /0\.3\.0-alpha/);
+            await assert.rejects(attempt, (error: Error) => {
+              assert.match(error.message, /published 0\.3\.0-alpha.*choose a higher version/i);
+              assert.doesNotMatch(error.message, /Re-run|dispatch/i);
+              return true;
+            });
           } else if (first === 'different' || second === 'different') {
-            await assert.rejects(attempt, /integrity.*Re-run failed jobs.*original run.*new version/);
+            await assert.rejects(attempt, (error: Error) => {
+              assert.match(error.message, /integrity.*Re-run failed jobs.*original run.*new version/);
+              assert.doesNotMatch(error.message, /dispatch/i);
+              return true;
+            });
           } else {
             await assert.doesNotReject(attempt);
             assert.deepEqual(seen.sort(), [main, alias].sort());
