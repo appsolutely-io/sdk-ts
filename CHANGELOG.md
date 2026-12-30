@@ -10,7 +10,7 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The Release workflow now publishes both packages under `next` for pre-releases and `latest` for final versions. It checks numeric pre-release ordering even when retrying a recorded version.
-- Update the untagged aio development pin to `73315f8e6`. The client retains all 157 existing operations and adds 15 for form entries, analytics and consent, public and member flag evaluation, distribution strings and member sessions. `batchAnalytics` and `createMeAnalyticsLink` receive automatic idempotency keys. Both bulk flag evaluations and `getDistributionStringBundle` now describe bodyless 304 responses.
+- Update the untagged aio development pin to `73315f8e6`. The client retains all 132 operations from `0.1.0-next.0` and adds 40 for announcements, account deletion, member inbox and changes, message preferences, realtime transport metadata, order payment-method switching, backend member-message delivery, address reference data, form entries, analytics and consent, public and member flag evaluation, distribution strings and member sessions. `batchAnalytics` and `createMeAnalyticsLink` receive automatic idempotency keys. Both bulk flag evaluations and `getDistributionStringBundle` now describe bodyless 304 responses.
 - Opt-in conditional reads through documented `If-None-Match` headers. `GET` and `request('get', ...)` return a bodyless 304 with the original Response and neither data nor error; callers retain their saved representation and inspect the status.
 
 ### Fixed
