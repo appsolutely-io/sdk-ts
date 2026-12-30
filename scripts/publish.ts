@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { readAliasManifest } from './lib/alias.ts';
 import { readPublished, type RegistryRequest } from './lib/registry.ts';
-import { newerPublication, packageDistTag } from './lib/release.ts';
+import { newerPublication, packageDistTag, RETRY_ADVICE } from './lib/release.ts';
 import { readManifest } from './lib/spec.ts';
 
 function checkedTarball(directory: string): { file: string; integrity: string } {
@@ -37,7 +37,7 @@ export async function publishChecked(
     const { name, versions } = packages[index]!;
     if (!versions.has(version)) return true;
     if (versions.get(version) !== integrity) {
-      throw new Error(`npm integrity for ${name}@${version} does not match the checked tarball`);
+      throw new Error(`npm integrity for ${name}@${version} does not match the checked tarball. ${RETRY_ADVICE}`);
     }
     console.log(`Skipping ${name}@${version}: the checked tarball is already published.`);
     return false;
@@ -52,7 +52,7 @@ if (import.meta.main) {
   if (!version || readManifest().version !== version || readAliasManifest().version !== version) {
     throw new Error('The checked packages do not match the requested version');
   }
-  await publishChecked('.release', version, process.env['DIST_TAG'] ?? '', fetch, (args) => {
+  await publishChecked('release-packages', version, process.env['DIST_TAG'] ?? '', fetch, (args) => {
     execFileSync('npm', args, { stdio: 'inherit' });
   });
 }

@@ -6,6 +6,8 @@ const NUMERIC = /^\d+$/;
 
 type DistTag = 'next' | 'latest';
 
+export const RETRY_ADVICE = 'Use Re-run failed jobs on the original run or, if that cannot work, choose a new version';
+
 /** Build metadata cannot distinguish two versions on npm. */
 export function packageDistTag(version: string): DistTag | null {
   const match = PACKAGE_VERSION.exec(version);
@@ -98,7 +100,7 @@ export function decideRelease(state: ReleaseState): ReleaseDecision {
   }
   const recorded = state.manifestVersion === state.version && state.headTags.includes(`v${state.version}`);
   if (!recorded && state.versionTagged) {
-    return refuse(`v${state.version} is already tagged at another commit; choose a new version`);
+    return refuse(`v${state.version} is already tagged at another commit. ${RETRY_ADVICE}`);
   }
   const newer = newerPublication(state.version, [...state.published, ...state.aliasPublished]);
   if (newer) return refuse(newer);

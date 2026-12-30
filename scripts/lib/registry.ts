@@ -16,7 +16,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 async function lookup(name: string, request: RegistryRequest, signal: AbortSignal): Promise<PublishedPackage> {
-  // Read the package itself: a first pre-release need not have a latest tag.
+  // The latest tag alone cannot tell us which pre-releases already exist.
   const response = await request(`https://registry.npmjs.org/${name.replace('/', '%2f')}`, {
     cache: 'no-store',
     redirect: 'error',
