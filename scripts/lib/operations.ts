@@ -1,5 +1,5 @@
 import type { OpenAPI3, OperationObject, ParameterObject, PathItemObject } from 'openapi-typescript';
-import { methods, resolve } from './route-shape.ts';
+import { methods, parameterKey, resolve } from './route-shape.ts';
 
 interface Operation {
   path: string;
@@ -20,7 +20,7 @@ export function* operations(document: OpenAPI3, paths = document.paths): Generat
       for (const [index, value] of [...(item.parameters ?? []), ...(operation.parameters ?? [])].entries()) {
         const location = `${operation.operationId ?? request} parameter ${index}`;
         const parameter = resolve<ParameterObject>(document, value, location);
-        parameters.set(`${parameter.in}-${parameter.name}`, parameter);
+        parameters.set(parameterKey(parameter), parameter);
       }
       yield { path, method: method.toUpperCase(), operation, parameters };
     }

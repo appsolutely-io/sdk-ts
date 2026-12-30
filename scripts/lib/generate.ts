@@ -3,7 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import openapiTS, { astToString, type OpenAPI3 } from 'openapi-typescript';
 import { parse } from 'yaml';
 import { operations } from './operations.ts';
-import { validateRoutes } from './route-shape.ts';
+import { parameterKey } from './route-shape.ts';
 import { routeIndex } from './routes.ts';
 import { GENERATED_FILE, ROUTES_FILE } from './spec.ts';
 
@@ -14,7 +14,8 @@ async function clientSchema(document: OpenAPI3): Promise<string> {
   const notModified: string[] = [];
   for (const { method, path, operation, parameters } of operations(document)) {
     if (Object.hasOwn(operation.responses ?? {}, '304')) notModified.push(`${method} ${path}`);
-    if (parameters.get('header-Idempotency-Key')?.required === true) keyed.push(`${method} ${path}`);
+    if (parameters.get(parameterKey({ in: 'header', name: 'Idempotency-Key' }))?.required === true)
+      keyed.push(`${method} ${path}`);
   }
   const registry = (keys: string[]): string =>
     JSON.stringify(Object.fromEntries(keys.sort().map((key) => [key, true])), null, 4);
@@ -27,18 +28,13 @@ async function clientSchema(document: OpenAPI3): Promise<string> {
   );
 }
 
-export async function generateSchema(text: string): Promise<string> {
-  const document: OpenAPI3 = parse(text);
-  validateRoutes(document);
-  return clientSchema(document);
-}
-
 export async function generatedFiles(text: string): Promise<Map<string, string>> {
   const document: OpenAPI3 = parse(text);
   const { routes, unclassified, unused } = routeIndex(document);
   if (unused.length)
     throw new Error(`Unused address classifications. Remove them from scripts/lib/addresses.ts:\n${unused.join('\n')}`);
-  if (unclassified.length) console.info(`Address fields outside eligible responses:\n${unclassified.join('\n')}`);
+  if (unclassified.length)
+    console.info(`Address fields and unsupported shapes outside eligible responses:\n${unclassified.join('\n')}`);
   return new Map([
     [GENERATED_FILE, await clientSchema(document)],
     [
@@ -54,7 +50,7 @@ export async function generatedDrift(document: string): Promise<string | null> {
   if (existsSync(directory)) {
     for (const name of readdirSync(directory)) {
       const file = join(directory, name);
-      if (!files.has(file))
+      if (name.endsWith('.ts') && !files.has(file))
         return `Unexpected generated file ${relative(process.cwd(), file)}. Remove stale outputs before regenerating.`;
     }
   }

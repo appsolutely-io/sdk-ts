@@ -58,20 +58,23 @@ export function inventory(
   let page = false;
   let sensitive = false;
   let uri = false;
+  let headerHint =
+    header !== undefined && (describesAddress(header.description) || /^(?:content-)?location$/i.test(header.name));
 
   // References change the owner of child properties, not the name of the field being classified.
   function visit(node: unknown, owner: string, field: string, name: string): void {
     const value = typeof node === 'boolean' ? {} : (node as Record<string, unknown>);
     const address = value.format === 'uri' || value.format === 'uri-reference';
-    if (address) uri = true;
+    const hint =
+      address || /(?:^url$|^link$|_url$|_uri$)/i.test(name.replaceAll('-', '_')) || describesAddress(value.description);
+    if (header && hint) headerHint = true;
+    if (field === location && value.format === 'uri') uri = true;
     if (value['x-aio-sensitive'] === true) sensitive = true;
-    unused.delete(field);
-    if (pages.has(field)) page = true;
-    else if (
-      !nonPages.has(field) &&
-      (address || /(?:^url$|^link$|_url$|_uri$)/i.test(name) || describesAddress(value.description))
-    )
-      unclassified.add(field);
+    if (!header) {
+      unused.delete(field);
+      if (pages.has(field)) page = true;
+      else if (!nonPages.has(field) && hint) unclassified.add(field);
+    }
     if (typeof value.$ref === 'string') {
       const ref = value.$ref;
       // A recursive component can expose a scalar address under a different property.
@@ -95,9 +98,10 @@ export function inventory(
     }
   }
   if (schema !== undefined) visit(schema, location, location, header?.name ?? location);
-  if (header) {
-    if (uri) unclassified.delete(location);
-    else if (describesAddress(header.description)) unclassified.add(location);
+  if (header && (pages.has(location) || nonPages.has(location) || (headerHint && !uri))) {
+    throw new Error(
+      `${location}: declare format: uri in the document for address headers. Remove manual header classifications.`,
+    );
   }
   return { page, sensitive, uri, unclassified: [...unclassified] };
 }

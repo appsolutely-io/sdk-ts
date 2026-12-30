@@ -41,20 +41,13 @@ function checkTemplate(route: Route, templates: Map<string, string>): void {
   templates.set(key, route.id);
 }
 
-function headerMetadata(
-  document: OpenAPI3,
-  response: ResponseObject,
-  location: string,
-  unused: Set<string>,
-  issues: string[],
-) {
+function headerMetadata(document: OpenAPI3, response: ResponseObject, location: string, unused: Set<string>) {
   const uriHeaders: string[] = [];
   const sensitiveHeaders: string[] = [];
   for (const [name, value] of Object.entries(response.headers ?? {})) {
     const place = `${location} header ${name}`;
     const header = resolve<HeaderObject>(document, value, place);
     const fields = inventory(document, header.schema, place, unused, { name, description: header.description });
-    for (const field of fields.unclassified) issues.push(`${place}: ${field}`);
     if (fields.uri) uriHeaders.push(name);
     if (header['x-aio-sensitive'] === true || fields.sensitive) sensitiveHeaders.push(name);
   }
@@ -66,14 +59,13 @@ function accessFor(document: OpenAPI3, operation: OperationObject): Access {
   // Each OpenAPI security alternative requires all of its schemes together.
   if (security.some((requirement) => Object.keys(requirement).length === 1 && Object.hasOwn(requirement, 'bearerAuth')))
     return 'member';
-  if (security.length === 0 || security.some((requirement) => Object.keys(requirement).length === 0)) return 'public';
+  if (security.length === 0) return 'public';
   return 'backend';
 }
 
 export function routeIndex(document: OpenAPI3): { routes: Route[]; unclassified: string[]; unused: string[] } {
-  validateRoutes(document);
+  const unclassified = validateRoutes(document);
   const routes: Route[] = [];
-  const unclassified = new Set<string>();
   const failures = new Set<string>();
   const ids = new Set<string>();
   const templates = new Map<string, string>();
@@ -125,7 +117,7 @@ export function routeIndex(document: OpenAPI3): { routes: Route[]; unclassified:
         const location = `${id} ${status}`;
         const response = resolve<ResponseObject>(document, value, location);
         const headers = Object.keys(response.headers ?? {});
-        const metadata = headerMetadata(document, response, location, unused, issues);
+        const metadata = headerMetadata(document, response, location, unused);
         let sensitive = Boolean(metadata.sensitiveHeaders?.length);
         const content = Object.values(response.content ?? {});
         route.responses[status] = { content: content.length > 0, headers, ...metadata };

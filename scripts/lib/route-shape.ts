@@ -1,9 +1,11 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { OpenAPI3, ReferenceObject } from 'openapi-typescript';
 
 type Node = Record<string, unknown>;
 type Check = (value: unknown, place: string) => void;
 
-export const methods = ['get', 'put', 'post', 'delete', 'patch'] as const;
+const indexedMethods = ['get', 'put', 'post', 'delete', 'patch'] as const;
+export const methods = [...indexedMethods, 'options', 'head', 'trace'] as const;
 export const versionedPath = (path: string): boolean => /^\/api\/v1(?:\/|$)/.test(path);
 
 function unsupported(place: string, field: string): never {
@@ -38,6 +40,22 @@ function list(check: Check, minimum = 1): Check {
     value.forEach((entry, i) => check(entry, `${place} ${i}`));
   };
 }
+function unique(check: Check, identity: (entry: unknown, at: string) => unknown = (entry) => entry): Check {
+  return (value, place) => {
+    const seen: unknown[] = [];
+    list((entry, at) => {
+      check(entry, at);
+      const key = identity(entry, at);
+      if (seen.some((other) => isDeepStrictEqual(other, key))) unsupported(at, 'duplicate entry');
+      seen.push(key);
+    })(value, place);
+  };
+}
+
+export function parameterKey({ in: location, name }: { in: string; name: string }): string {
+  return `${location}-${location === 'header' ? name.toLowerCase() : name}`;
+}
+
 function fields(rules: Record<string, Check>, required: string[] = []): Check {
   return (value, place) => {
     if (!object(value)) unsupported(place, 'shape (expected an object)');
@@ -53,12 +71,12 @@ function fields(rules: Record<string, Check>, required: string[] = []): Check {
     for (const [key, child] of Object.entries(value)) rules[key]!(child, `${place} ${key}`);
   };
 }
-function dictionary(check: Check, keyRule: Check = text): Check {
+function dictionary(check: (value: unknown, place: string, key: string) => void, keyRule: Check = text): Check {
   return (value, place) => {
     if (!object(value) || !Object.keys(value).length) unsupported(place, 'empty or non-object map');
     for (const [key, entry] of Object.entries(value)) {
       keyRule(key, `${place} ${key}`);
-      check(entry, `${place} ${key}`);
+      check(entry, `${place} ${key}`, key);
     }
   };
 }
@@ -107,15 +125,79 @@ export function resolve<T extends object>(
 const status: Check = (value, place) => {
   if (typeof value !== 'string' || !/^[1-5][0-9]{2}$/.test(value)) unsupported(place, 'HTTP status');
 };
-const security = list(
-  fields({
-    bearerAuth(value, place) {
-      if (!Array.isArray(value) || value.length) unsupported(place, 'bearer scopes (expected [])');
+const http = (scheme: string): Check =>
+  fields({ type: choice('http'), scheme: choice(scheme), description: text }, ['type', 'scheme']);
+const bearer = http('bearer');
+const credentials = fields({ tokenUrl: text, scopes: dictionary(text) }, ['tokenUrl', 'scopes']);
+const schemes = fields({
+  bearerAuth: bearer,
+  backendClient: fields(
+    {
+      type: choice('oauth2'),
+      description: text,
+      flows: fields({ clientCredentials: credentials }, ['clientCredentials']),
     },
-    backendClient: list(text, 0),
-  }),
-  0,
-);
+    ['type', 'flows'],
+  ),
+  formEntryBearer: bearer,
+  OAuthClientBasic: http('basic'),
+  OAuthMemberBearer: bearer,
+});
+
+const map: Check = (value, place) => {
+  if (!object(value)) unsupported(place, 'shape (expected a map)');
+};
+const rootServer = fields({ url: choice('/') }, ['url']);
+const documentFields = (security: Check): Check =>
+  fields(
+    {
+      openapi: choice('3.1.0'),
+      info: fields({ title: text, version: text, description: text }, ['title', 'version']),
+      servers(value, place) {
+        if (!Array.isArray(value) || value.length !== 1) unsupported(place, 'server list (expected one root URL)');
+        rootServer(value[0], place);
+      },
+      tags: unique(fields({ name: text }, ['name']), (entry) => (entry as Node).name),
+      // Transport timing does not affect route selection or response metadata.
+      'x-aio-client': map,
+      components: fields({
+        securitySchemes: schemes,
+        schemas: map,
+        parameters: map,
+        headers: map,
+        responses: map,
+        requestBodies: map,
+        pathItems: map,
+      }),
+      paths: map,
+      webhooks: map,
+      security,
+    },
+    ['openapi', 'info', 'servers', 'paths'],
+  );
+
+function checkPath(path: string, label: string): void {
+  const segments = path.split('/');
+  if (segments.shift() !== '') unsupported(label, 'path without a leading slash');
+  const names = new Set<string>();
+  for (const segment of segments) {
+    const name = /^\{([A-Za-z0-9._~-]+)\}$/.exec(segment)?.[1];
+    if (name) {
+      if (names.has(name)) unsupported(label, `duplicate placeholder ${name}`);
+      names.add(name);
+    } else if (!/^[A-Za-z0-9._~-]+$/.test(segment) || segment === '.' || segment === '..') {
+      unsupported(label, `path segment "${segment}"`);
+    }
+  }
+  const [root, version] = segments;
+  if (
+    !versionedPath(path) &&
+    (root?.toLowerCase() === 'api' || root?.startsWith('{')) &&
+    (version?.toLowerCase() === 'v1' || version?.startsWith('{'))
+  )
+    unsupported(label, 'ambiguous version prefix');
+}
+
 const retry = fields(
   {
     retry_on: list(integer),
@@ -169,7 +251,26 @@ const forwardedHeaders = new Set([
 const scalar = choice('string', 'integer', 'array', 'boolean', 'object', 'number', 'null');
 const pathSchema = fields({ type: choice('string'), format: choice('uuid') }, ['type']);
 
-export function validateRoutes(document: OpenAPI3): void {
+export function validateRoutes(document: OpenAPI3): Set<string> {
+  const reports = new Set<string>();
+
+  function defined(requirement: Node, place: string): void {
+    for (const name of Object.keys(requirement)) {
+      if (!Object.hasOwn(document.components?.securitySchemes ?? {}, name))
+        unsupported(place, `undefined security scheme ${name}`);
+    }
+  }
+  const requirement = fields({
+    bearerAuth(value, place) {
+      if (!Array.isArray(value) || value.length) unsupported(place, 'bearer scopes (expected [])');
+    },
+    backendClient: list(text, 0),
+  });
+  const security = list((value, place) => {
+    requirement(value, place);
+    if (!Object.keys(value as Node).length) unsupported(place, 'empty security requirement');
+    defined(value as Node, place);
+  }, 0);
   function resolved(value: unknown, place: string, schema = false): Node {
     if (!object(value)) unsupported(place, 'shape (expected an object)');
     return resolve<Node>(document, value, place, schema);
@@ -180,16 +281,17 @@ export function validateRoutes(document: OpenAPI3): void {
     if (checked.has(node)) return;
     checked.add(node);
     if (!Object.keys(node).length) unsupported(place, 'empty schema');
-    if (node.type === 'array' && !Object.hasOwn(node, 'items')) unsupported(place, 'array without items');
+    if ([node.type].flat().includes('array') && !Object.hasOwn(node, 'items'))
+      unsupported(place, 'array without items');
     schemaFields(node, place);
   }
   const schemaFields = fields({
-    type: (value, place) => (Array.isArray(value) ? list(scalar) : scalar)(value, place),
+    type: (value, place) => (Array.isArray(value) ? unique(scalar) : scalar)(value, place),
     format: choice('date-time', 'uri', 'uri-reference', 'uuid'),
     description: text,
     'x-aio-sensitive': flag,
-    required: list(text),
-    enum: list((entry, place) => {
+    required: unique(text),
+    enum: unique((entry, place) => {
       if (entry !== null) text(entry, place);
     }),
     const: text,
@@ -207,7 +309,7 @@ export function validateRoutes(document: OpenAPI3): void {
     },
     items: schema,
     allOf: list(schema, 2),
-    oneOf: list(schema),
+    oneOf: unique(schema),
     anyOf: list(schema),
     not: schema,
   });
@@ -222,70 +324,118 @@ export function validateRoutes(document: OpenAPI3): void {
     {
       description: text,
       content,
-      headers: dictionary((entry, place) => header(resolved(entry, place), place)),
+      headers(value, place) {
+        const names = new Set<string>();
+        dictionary((entry, at, key) => {
+          const name = key.toLowerCase();
+          if (names.has(name)) unsupported(at, 'duplicate header');
+          names.add(name);
+          header(resolved(entry, at), at);
+        })(value, place);
+      },
     },
     ['description'],
   );
-  const responses = dictionary((value, place) => response(resolved(value, place), place), status);
-  const parameters = list((entry, location) => {
-    const node = resolved(entry, location);
-    const place = `${location} (${typeof node.name === 'string' ? node.name : 'unnamed'})`;
-    const path = node.in === 'path';
-    fields(
-      {
-        in: choice('path', 'query', 'header'),
-        name: text,
-        description: text,
-        required: flag,
-        'x-aio-sensitive': flag,
-        schema: path ? (value, at) => pathSchema(resolved(value, at), at) : schema,
-      },
-      ['name', 'in', 'schema'],
-    )(node, place);
-    if (path && node.required !== true) unsupported(place, 'path parameter without required: true');
-    if (node.in === 'header' && node.required && !forwardedHeaders.has(String(node.name).toLowerCase()))
-      unsupported(place, 'required header outside the forwarding allowlist');
+  const responses = dictionary((value, place, code) => {
+    const node = resolved(value, place);
+    response(node, place);
+    if (code === '204' && Object.hasOwn(node, 'content')) unsupported(place, 'content on a 204 response');
+  }, status);
+  const parameters = unique(
+    (entry, location) => {
+      const node = resolved(entry, location);
+      const place = `${location} (${typeof node.name === 'string' ? node.name : 'unnamed'})`;
+      const path = node.in === 'path';
+      fields(
+        {
+          in: choice('path', 'query', 'header'),
+          name: text,
+          description: text,
+          required: flag,
+          'x-aio-sensitive': flag,
+          schema: path ? (value, at) => pathSchema(resolved(value, at), at) : schema,
+        },
+        ['name', 'in', 'schema'],
+      )(node, place);
+      if (path && node.required !== true) unsupported(place, 'path parameter without required: true');
+      if (node.in === 'header' && node.required && !forwardedHeaders.has(String(node.name).toLowerCase()))
+        unsupported(place, 'required header outside the forwarding allowlist');
+    },
+    (entry, at) => parameterKey(resolved(entry, at) as { in: string; name: string }),
+  );
+  const operationFields = (id: string): Record<string, Check> => ({
+    operationId: text,
+    tags: unique(text),
+    summary: text,
+    description: text,
+    security,
+    parameters,
+    requestBody: (entry, place) => body(resolved(entry, place), place),
+    responses: (value) => responses(value, id),
+    'x-aio-requires': requires,
+    'x-aio-retry': retry,
+    'x-aio-idempotency': idempotency,
+    'x-aio-conditional': conditional,
+    'x-aio-cursor': cursor,
   });
-  const operation = (id: string): Check =>
-    fields(
-      {
-        operationId: text,
-        tags: list(text),
-        summary: text,
-        description: text,
-        security,
-        parameters,
-        requestBody: (entry, place) => body(resolved(entry, place), place),
-        responses: (value) => responses(value, id),
-        'x-aio-requires': requires,
-        'x-aio-retry': retry,
-        'x-aio-idempotency': idempotency,
-        'x-aio-conditional': conditional,
-        'x-aio-cursor': cursor,
-      },
-      ['operationId', 'responses'],
-    );
-  if (document.security !== undefined) security(document.security, 'Document security');
-  for (const [path, entry] of Object.entries(document.paths ?? {})) {
-    if (!versionedPath(path)) continue;
+  documentFields(security)(document, 'Document');
+  for (const [path, entry] of Object.entries(document.paths!)) {
     const item = resolved(entry, `Path item ${path}`);
     const names = Object.values(item).flatMap((op) =>
       object(op) && typeof op.operationId === 'string' ? [op.operationId] : [],
     );
     const label = `${names.join(', ')} Path item ${path}`;
-    for (const segment of path.slice(1).split('/')) {
-      if (!/^(?:\{[^{}%]+\}|[^{}%]+)$/.test(segment)) unsupported(label, `path segment "${segment}"`);
-    }
+    checkPath(path, label);
+    if (!versionedPath(path)) continue;
     const rules: Record<string, Check> = { parameters };
-    for (const method of methods) {
+    for (const method of indexedMethods) {
       rules[method] = (value) => {
         const request = `${method.toUpperCase()} ${path}`;
         const node = resolved(value, request);
         const id = typeof node.operationId === 'string' && node.operationId.trim() ? node.operationId : request;
-        operation(id)(node, id);
+        fields(operationFields(id), ['operationId', 'responses'])(node, id);
       };
     }
     fields(rules)(item, label);
-    if (!methods.some((method) => Object.hasOwn(item, method))) unsupported(label, 'path without an operation');
+    if (!indexedMethods.some((method) => Object.hasOwn(item, method))) unsupported(label, 'path without an operation');
   }
+  function report(check: Check, value: unknown, place: string): void {
+    try {
+      check(value, place);
+    } catch (error) {
+      if (!(error instanceof Error) || error.constructor !== Error) throw error;
+      reports.add(error.message);
+    }
+  }
+  // Other paths and webhooks contribute to the client and inventory, never to forwarding.
+  for (const paths of [document.paths, document.webhooks]) {
+    for (const [path, entry] of Object.entries(paths ?? {})) {
+      if (paths === document.paths && versionedPath(path)) continue;
+      const item = resolved(entry, path);
+      for (const [key, value] of Object.entries(item)) {
+        if (key === 'parameters') {
+          report(parameters, value, `${path} parameters`);
+          continue;
+        }
+        if (!methods.some((method) => method === key)) {
+          reports.add(`${path}: unsupported path item field ${key}`);
+          continue;
+        }
+        const node = resolved(value, `${key} ${path}`);
+        const id = String(node.operationId ?? `${key} ${path}`);
+        if (node.security !== undefined)
+          list((entry, at) => {
+            map(entry, at);
+            defined(entry as Node, at);
+          }, 0)(node.security, `${id} security`);
+        const checks = operationFields(id);
+        for (const [field, child] of Object.entries(node)) {
+          if (field === 'security') continue;
+          if (Object.hasOwn(checks, field)) report(checks[field]!, child, `${id} ${field}`);
+          else reports.add(`${id}: unsupported operation field ${field}`);
+        }
+      }
+    }
+  }
+  return reports;
 }
