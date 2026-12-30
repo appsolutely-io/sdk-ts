@@ -34,7 +34,7 @@ test('a pre-release package may pin an untagged commit, since aio has no release
 
 test('an invalid pre-release cannot qualify for the untagged pin exception', () => {
   for (const version of ['0.1.0-next.01', '0.1.0-next..1', '0.1.0-next.']) {
-    assert.notDeepEqual(pinProblems(pin({ tag: null }), document, version), [], version);
+    assert.match(pinProblems(pin({ tag: null }), document, version).join('\n'), /Invalid package version/, version);
   }
 });
 

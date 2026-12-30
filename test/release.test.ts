@@ -194,9 +194,17 @@ test('the decision CLI writes the mode and dist-tag without a registry or checko
         return [{ versions: new Map() }, { versions: new Map([['0.2.0-next.0', {}]]) }];
       }`,
     );
-    writeFileSync(join(cwd, 'git'), '#!/bin/sh\nif [ "$2" = --points-at ]; then echo v0.2.0-next.0; fi\n', {
-      mode: 0o755,
-    });
+    writeFileSync(
+      join(cwd, 'git'),
+      `#!/bin/sh
+case "$2" in
+  --points-at) echo v0.2.0-next.0 ;;
+  --list) if [ "$3" = v0.2.1 ]; then echo "$3"; fi ;;
+  missing) exit 1 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
     const older = ['scripts/release-decide.ts', '--aio', '.', '--aio-tag', spec.tag, '--version', '0.1.9'];
     for (const index of [1, 3, 5]) {
       const incomplete = older.filter((_, i) => i !== index && i !== index + 1);
@@ -204,9 +212,16 @@ test('the decision CLI writes the mode and dist-tag without a registry or checko
       assert.equal(result.status, 1);
       assert.match(result.stderr, /Usage: pnpm release:decide/);
     }
-    const refusal = spawnSync(process.execPath, older, { cwd, env: { PATH: cwd }, encoding: 'utf8' });
-    assert.equal(refusal.status, 1);
-    assert.match(refusal.stderr, /published 0.2.0-next.0/);
+    for (const [checkout, version, reason] of [
+      ['.', '0.1.9', /published 0.2.0-next.0/],
+      ['.', '0.2.1', /already tagged/],
+      ['missing', '0.2.0', /does not contain the pinned commit/],
+    ] as const) {
+      const args = ['scripts/release-decide.ts', '--aio', checkout, '--aio-tag', spec.tag, '--version', version];
+      const refusal = spawnSync(process.execPath, args, { cwd, env: { PATH: cwd }, encoding: 'utf8' });
+      assert.equal(refusal.status, 1);
+      assert.match(refusal.stderr, reason);
+    }
     for (const [version, mode, tag] of [
       ['0.2.0-next.0', 'publish-recorded', 'next'],
       ['0.2.0-next.1', 'release', 'next'],
@@ -215,10 +230,16 @@ test('the decision CLI writes the mode and dist-tag without a registry or checko
       const output = join(cwd, version);
       const args = ['scripts/release-decide.ts', '--aio', '.', '--aio-tag', spec.tag, '--version', version];
       if (mode === 'publish-recorded') {
-        const local = execFileSync(process.execPath, args, { cwd, env: { PATH: cwd }, encoding: 'utf8' });
-        assert.match(local, /Release mode: publish-recorded/);
+        const local = spawnSync(process.execPath, args, { cwd, env: { PATH: cwd }, encoding: 'utf8' });
+        assert.equal(local.status, 0, local.stderr);
+        assert.match(local.stdout, /Release mode: publish-recorded/);
       }
-      execFileSync(process.execPath, args, { cwd, env: { PATH: cwd, GITHUB_OUTPUT: output } });
+      const result = spawnSync(process.execPath, args, {
+        cwd,
+        env: { PATH: cwd, GITHUB_OUTPUT: output },
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(output, 'utf8'), `mode=${mode}\ndist_tag=${tag}\n`);
     }
   } finally {
@@ -251,6 +272,8 @@ test('release artifacts are visible to the uploader and required before recordin
   assert.ok(index < release.steps.findIndex((step) => step.run?.includes('git push --atomic')));
   assert.equal(upload['if-no-files-found'], 'error');
   assert.ok(upload['include-hidden-files'] || !upload.path.split('/').some((part) => part.startsWith('.')));
+  assert.equal(upload.name, 'package');
+  assert.equal(upload.path, 'release-packages/');
   const directory = upload.path.replace(/\/$/, '');
   assert.ok(release.steps.some(({ run }) => run?.includes(`pnpm pack --pack-destination ${directory} &&`)));
   assert.ok(
@@ -309,6 +332,14 @@ test('the workflow prepares and runs the publisher from git with only checked pa
     const [, , download, prepare, entry] = publish.steps;
     assert.ok(stage && upload && download?.with && prepare?.run && entry?.run);
     const version = '1.2.3-next.4';
+    const prepareFiles = (script: string, directory: string): void => {
+      const result = spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
+        cwd: directory,
+        env: { ...env, GITHUB_SHA: tree },
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
+    };
     const manifests = ['package.json', 'packages/asly-sdk/package.json'];
     const source = join(build, upload.path);
     mkdirSync(join(source, 'alias'), { recursive: true });
@@ -325,6 +356,24 @@ test('the workflow prepares and runs the publisher from git with only checked pa
       join(cwd, 'registry.mjs'),
       `globalThis.fetch = async () => Response.json({ error: 'Not found' }, { status: 404 });`,
     );
+    const run = (
+      requested: string,
+      tag: string | undefined,
+    ): { status: number | null; stderr: string; writes: string } => {
+      writeFileSync(log, '');
+      const result = spawnSync(process.execPath, ['--import', './registry.mjs', ...args], {
+        cwd,
+        encoding: 'utf8',
+        env: { PATH: cwd, VERSION: requested, DIST_TAG: tag },
+      });
+      return { status: result.status, stderr: result.stderr, writes: readFileSync(log, 'utf8') };
+    };
+    const refuse = (requested: string, tag: string | undefined, reason: RegExp): void => {
+      const result = run(requested, tag);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, reason);
+      assert.equal(result.writes, '');
+    };
     for (const mismatch of [undefined, ...manifests]) {
       for (const file of manifests) {
         const manifest: Record<string, unknown> = JSON.parse(readFileSync(file, 'utf8'));
@@ -333,7 +382,7 @@ test('the workflow prepares and runs the publisher from git with only checked pa
           JSON.stringify({ ...manifest, version: file === mismatch ? '1.2.2' : version }),
         );
       }
-      execFileSync('bash', ['-eo', 'pipefail', '-c', stage], { cwd: build, env });
+      prepareFiles(stage, build);
       assert.deepEqual(readdirSync(source, { recursive: true }).sort(), [
         'alias',
         'alias/alias.tgz',
@@ -342,26 +391,29 @@ test('the workflow prepares and runs the publisher from git with only checked pa
         'package.json',
       ]);
       cpSync(source, artifact, { recursive: true });
-      execFileSync('bash', ['-eo', 'pipefail', '-c', prepare.run], { cwd, env: { ...env, GITHUB_SHA: tree } });
-      writeFileSync(log, '');
-      const result = spawnSync(process.execPath, ['--import', './registry.mjs', ...args], {
-        cwd,
-        encoding: 'utf8',
-        env: { PATH: cwd, VERSION: version, DIST_TAG: 'next' },
-      });
-      const writes = readFileSync(log, 'utf8');
+      prepareFiles(prepare.run, cwd);
       if (mismatch) {
-        assert.equal(result.status, 1);
-        assert.match(result.stderr, /do not match the requested version/);
-        assert.equal(writes, '');
+        refuse(version, 'next', /do not match the requested version/);
       } else {
+        const result = run(version, 'next');
         assert.equal(result.status, 0, result.stderr);
         assert.equal(
-          writes,
+          result.writes,
           ['main.tgz', 'alias/alias.tgz']
             .map((file) => `publish ${destination}/${file} --provenance --access public --tag next --ignore-scripts\n`)
             .join(''),
         );
+        refuse(version, undefined, /dist-tag/);
+        const checkedMain = join(cwd, 'publisher/package.json');
+        const checkedAlias = join(cwd, 'publisher/packages/asly-sdk/package.json');
+        const name = 'fixture';
+        writeFileSync(checkedMain, JSON.stringify({ name, version }));
+        for (const invalid of [name, '', 123]) {
+          writeFileSync(checkedAlias, JSON.stringify({ name: invalid, version }));
+          refuse(version, 'next', /distinct alias/);
+        }
+        for (const file of [checkedMain, checkedAlias]) writeFileSync(file, JSON.stringify({ version: '' }));
+        refuse('', 'next', /do not match the requested version/);
       }
     }
   } finally {
@@ -439,4 +491,5 @@ test('the watch is red only for a release the pin is behind', () => {
   assert.equal(watchVerdict(['v0.6.0', 'v0.7.0-rc.1'], 'v0.6.0', never).ok, true);
   assert.equal(watchVerdict(['v0.6.0'], null, never).ok, true);
   assert.equal(watchVerdict(['v0.6.0'], null, always).ok, false);
+  assert.equal(watchVerdict(['v0.6.0'], 'v0.6.0', never).ok, true);
 });

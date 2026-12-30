@@ -89,7 +89,7 @@ for (const [version, tag] of [
           } else if (first === 'different' || second === 'different') {
             await assert.rejects(attempt, /integrity.*Re-run failed jobs.*original run.*new version/);
           } else {
-            await attempt;
+            await assert.doesNotReject(attempt);
             assert.deepEqual(seen.sort(), [main, alias].sort());
             const missing = files.filter((_, index) => [first, second][index] === 'absent');
             assert.deepEqual(
@@ -132,6 +132,44 @@ test('a failed alias write resumes from fresh metadata without repeating the mai
   assert.deepEqual(calls, [files[0], files[1], files[1]]);
 });
 
+test('registry metadata distinguishes invalid shapes from an absent or unverified version', async () => {
+  const version = '0.2.0';
+  for (const [body, error] of [
+    [null, /Invalid npm metadata/],
+    [{ name: main, versions: null }, /Invalid npm metadata/],
+    [{ name: main, versions: 'invalid' }, /Invalid npm metadata/],
+    [{ name: main, versions: { [version]: null } }, /Invalid npm version metadata/],
+    [
+      { name: main, versions: { '0.1.0+build': { name: main, version: '0.1.0+build' } } },
+      /Invalid npm version metadata/,
+    ],
+  ] as const) {
+    await assert.rejects(
+      readPublished(async (url) =>
+        decodeURIComponent(new URL(url).pathname.slice(1)) === main
+          ? Response.json(body)
+          : metadata(alias, version, 'absent', false),
+      ),
+      error,
+    );
+  }
+  await assert.rejects(
+    readPublished(async () => Response.json(null, { status: 404 })),
+    /HTTP 404/,
+  );
+  const signals: AbortSignal[] = [];
+  const packages = await readPublished(async (url, options) => {
+    assert.ok(options.signal);
+    signals.push(options.signal);
+    const name = decodeURIComponent(new URL(url).pathname.slice(1));
+    const entry = { name, version, dist: { integrity: 42 } };
+    return Response.json({ name, versions: { [version]: entry } });
+  });
+  assert.equal(signals.length, 2);
+  assert.ok(signals.every((signal) => signal.aborted));
+  for (const pkg of packages) assert.deepEqual([...pkg.versions], [[version, undefined]]);
+});
+
 test('uncertain registry answers never authorize a write', async () => {
   const version = '0.2.0';
   for (const response of [
@@ -140,7 +178,6 @@ test('uncertain registry answers never authorize a write', async () => {
     Response.json({ error: 'Not found' }),
     Response.json({ error: 'Unexpected response' }, { status: 404 }),
     Response.json(null),
-    Response.json({ name: main, versions: { invalid: { name: main, version: 'invalid' } } }),
     Response.json({ name: main, versions: { '0.1.0': null } }),
     Response.json({ name: main, versions: { '0.1.0': { name: main, version: '0.1.1' } } }),
     Response.json({ name: main, versions: { '0.1.0': { name: alias, version: '0.1.0' } } }),
@@ -166,7 +203,6 @@ test('the publish job refuses a missing or mismatched tag and a missing or extra
     const calls: string[][] = [];
     const attempt = (cwd: string, tag: string) =>
       publishChecked(cwd, '0.2.0', tag, request, (args) => calls.push(args));
-    writeFileSync(join(root, 'package.json'), '{}');
     for (const tag of ['', 'next', 'other']) await assert.rejects(attempt(root, tag), /dist-tag/);
     writeFileSync(join(directory, 'main.tgz'), main);
     mkdirSync(join(directory, 'alias'));
