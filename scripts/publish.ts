@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { readAliasManifest } from './lib/alias.ts';
 import { readPublished, type RegistryRequest } from './lib/registry.ts';
 import { newerPublication, packageDistTag, RETRY_ADVICE } from './lib/release.ts';
@@ -10,7 +10,8 @@ import { readManifest } from './lib/spec.ts';
 function checkedTarball(directory: string): { file: string; integrity: string } {
   const files = readdirSync(directory).filter((name) => name.endsWith('.tgz'));
   if (files.length !== 1) throw new Error(`Expected one tarball in ${directory}, found ${files.length}`);
-  const file = join(directory, files[0]!);
+  // npm interprets a relative directory/file pair as a GitHub repository.
+  const file = resolve(directory, files[0]!);
   const digest = createHash('sha512').update(readFileSync(file)).digest('base64');
   return { file, integrity: `sha512-${digest}` };
 }
