@@ -52,7 +52,7 @@ The client is [openapi-fetch](https://openapi-ts.dev/openapi-fetch/), whose docu
 
 ## Inbox, realtime and conditional reads
 
-The generated Site API types include public/member announcements, account deletion, inbox messages and changes, message preferences, realtime transport metadata, order payment-method switching and the backend's member-message delivery. Address reference-data reads expose countries, areas, formats and postal codes. The Administrator API remains outside this client.
+The generated Site API types include form entries, analytics and consent, flag evaluations, distribution strings, member sessions, public/member announcements, account deletion, inbox messages and changes, message preferences, realtime transport metadata, order payment-method switching and the backend's member-message delivery. Address reference-data reads expose countries, areas, formats and postal codes. The Administrator API remains outside this client.
 
 Pass an inbox change feed's opaque cursor unchanged, and send the observed string `through_sequence` when marking the inbox read. Realtime polling requires `after`; the caller owns polling, reconnection, cursor recovery and refetching resources after hints. Preference writes contain only the choices being changed. A deletion request returns its acceptance receipt; it does not automate the interactive account-deletion flow.
 
@@ -123,13 +123,13 @@ OAuth token request types require `refresh_token` for the refresh grant, `code`,
   "spec": {
     "path": "docs/api/openapi.yaml",
     "tag": null,
-    "commit": "efbdc4df48ecc711109c5e565a4bfdc8182d5e12",
-    "sha256": "df3fd9f13fd5efb844f760110221cf1d65fca96c8de58a4c5ae54513fe362771"
+    "commit": "73315f8e61f0819571fddd9808b87bd13e99aee5",
+    "sha256": "d7bdf31cafb42fa50e3a2f8827e4c93061274657ee80dc107378b0b144a780aa"
   }
 }
 ```
 
-This pre-release is a typed client for aio at commit `efbdc4df4` on its default branch, which no aio release contains yet (`tag` is null); it does not run or claim the aio SDK conformance suite. Use an install running that aio commit or a newer one. It exposes typed HTTP operations; retry scheduling, cursor recovery, sign-in sessions, credential storage and application flows remain the caller's responsibility. While aio is below 1.0.0, minor releases may remove operations or change their shapes, even when the API path stays at v1. Check the release's breaking changes before upgrading an install. The package's own version follows its own semver; the document pin names the contract it matches. A final version requires a pin at a final aio release; a pre-release may pin a commit on aio's default branch.
+This pre-release is a typed client for aio at commit `73315f8e6` on its default branch (`tag` is null); it does not run or claim the aio SDK conformance suite. Use an install running that aio commit or a newer one. It exposes typed HTTP operations; retry scheduling, cursor recovery, sign-in sessions, credential storage and application flows remain the caller's responsibility. While aio is below 1.0.0, minor releases may remove operations or change their shapes, even when the API path stays at v1. Check the release's breaking changes before upgrading an install. The package's own version follows its own semver; the document pin names the contract it matches. A final version requires a pin at a final aio release; a pre-release may pin a commit on aio's default branch.
 
 ## Develop
 

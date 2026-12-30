@@ -26,6 +26,8 @@ import {
   type InboxChangeFeed,
   type MessagePreferenceList,
   type MemberDeletionAccepted,
+  type MemberSignInPage,
+  type MagicLinkTokenPayload,
   type RealtimeEvents,
   type AddressCountryPage,
   type UserAddress,
@@ -157,6 +159,15 @@ export type AdoptedContractChecks = [
   Assert<Equal<Data<typeof inboxChanges>, InboxChangeFeed>>,
   Assert<Equal<Data<typeof preferences>, MessagePreferenceList>>,
   Assert<Equal<Data<typeof deletion>, MemberDeletionAccepted>>,
+  Assert<Equal<operations['listMeSessions']['responses'][200]['content']['application/json'], MemberSignInPage>>,
+  Assert<Equal<MagicLinkTokenPayload['factor'], string | null | undefined>>,
+  Assert<Equal<OrderPaidEvent['data']['owner_erased'], true | undefined>>,
+  Assert<
+    Equal<
+      operations['createMeTrial']['responses'][403]['content']['application/problem+json']['verify_url'],
+      string | null | undefined
+    >
+  >,
   Assert<Equal<Data<typeof switchPayment>, Order>>,
   Assert<Equal<Data<typeof realtimeEvents>, RealtimeEvents>>,
   Assert<Equal<Data<typeof addressCountries>, AddressCountryPage>>,

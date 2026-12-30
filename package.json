@@ -60,8 +60,8 @@
     "spec": {
       "path": "docs/api/openapi.yaml",
       "tag": null,
-      "commit": "efbdc4df48ecc711109c5e565a4bfdc8182d5e12",
-      "sha256": "df3fd9f13fd5efb844f760110221cf1d65fca96c8de58a4c5ae54513fe362771"
+      "commit": "73315f8e61f0819571fddd9808b87bd13e99aee5",
+      "sha256": "d7bdf31cafb42fa50e3a2f8827e4c93061274657ee80dc107378b0b144a780aa"
     }
   },
   "dependencies": {

@@ -10,7 +10,7 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The Release workflow now publishes both packages under `next` for pre-releases and `latest` for final versions. It checks numeric pre-release ordering even when retrying a recorded version.
-- Generate the complete Site API surface at aio commit `efbdc4df4`, including announcements, account deletion, member inbox and changes, message preferences, realtime transport metadata, order payment-method switching, backend member-message delivery and address reference data. The pin remains untagged (`tag: null`); package versions are unchanged.
+- Update the untagged aio development pin to `73315f8e6`. The client retains all 157 existing operations and adds 15 for form entries, analytics and consent, public and member flag evaluation, distribution strings and member sessions. `batchAnalytics` and `createMeAnalyticsLink` receive automatic idempotency keys. Both bulk flag evaluations and `getDistributionStringBundle` now describe bodyless 304 responses.
 - Opt-in conditional reads through documented `If-None-Match` headers. `GET` and `request('get', ...)` return a bodyless 304 with the original Response and neither data nor error; callers retain their saved representation and inspect the status.
 
 ### Fixed
@@ -18,6 +18,13 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release retries can finish a partially published pair on `next` or `latest`. Use **Re-run failed jobs** or dispatch the same inputs at the recorded commit. A new dispatch refuses a complete pair or an unrecorded publication; choose a new version if the default branch has moved. Before publishing, the job checks both names again and skips only tarballs matching npm integrity. A lookup failure, different content or a newer version visible in registry metadata stops publication. After a higher pre-release, ship fixes in the next pre-release or its final version.
 
 ### Compatibility
+
+- `MagicLinkPayload.abilities` adds `me-app-config:read`, `me-sessions:read` and `me-sessions:write`. `MagicLinkTokenPayload.factor` is optional and nullable.
+- `OrderCancelledEvent`, `OrderCompletedEvent`, `OrderExpiredEvent`, `OrderPaymentArrivedLateEvent`, `OrderRevivedEvent`, `OrderShippedEvent` and `OrderStatusUpdatedEvent` use dedicated data types. Their data and `OrderPaidEventData`, `OrderPaymentMethodSwitchedEventData`, `OrderRefundedEventData`, `PaymentRefundedEventData` and `PaymentReversedEventData` can include `owner_erased: true`.
+- The 403 responses of `createMeDeletion`, `changeMeSubscription` and `resumeMeSubscription` add `email-verification-required`. These and `createMeTrial` can include a nullable `verify_url`.
+- The 403 types of `disableWebhookEndpoint`, `enableWebhookEndpoint`, `startWebhookEndpoints.secretRotation`, `cancelWebhookEndpoints.secretRotation`, `completeWebhookEndpoints.secretRotation` and `test-deliveriesWebhookEndpoint` drop `forbidden`. The start operation also drops its 403 `Idempotent-Replayed` header. Update exhaustive error handling accordingly.
+- `getOpenIdConfiguration`, `getOpenIdSigningKeys`, `getOAuthUserInfo`, `requestDeviceAuthorization`, `exchangeOAuthToken` and `revokeOAuthToken` declare a bodyless 404 when OpenID Connect is off. The last three also declare 405.
+- `getMeDeletion` and `createMeDeletion` require member accounts. `getMeRealtime`, `broadcasting-authMeRealtime`, `digestMeRealtime`, `eventsMeRealtime` and `hub-tokenMeRealtime` require realtime. The descriptions of `Redelivery.refused` and `switchMeOrder` clarify refusal reasons and recovery. After a temporarily unavailable payment switch, wait for `Retry-After`, read the order and use a new key.
 
 - The regenerated `Order` type requires `attempts`; order fixtures must provide it. The bundled order answers now include empty attempt lists. Order payment methods and current-payment references, address region/entry fields and the payment-method-switched event are typed from the adopted document.
 - Newly documented required inputs remain mandatory in the public types: the inbox change cursor, read-all's string `through_sequence`, realtime polling's `after`, preference choices and the payment method when switching an order. The client supplies documented idempotency keys unless the caller passes one; no runtime retry, realtime connection or deletion-flow orchestration is added.
