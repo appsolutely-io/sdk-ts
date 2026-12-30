@@ -279,6 +279,7 @@ esac
 
 interface Step {
   id?: string;
+  shell?: string;
   if?: string;
   'continue-on-error'?: boolean;
   run?: string;
@@ -353,7 +354,7 @@ test('the serialized publish job uses the checked helper and the selected dist-t
     with: { name: upload.name, path: 'release-packages' },
   });
   assert.ok(prepare && prepare.run?.includes('git archive "$GITHUB_SHA"'));
-  assert.deepEqual(Object.keys(prepare), ['run']);
+  assert.deepEqual(prepare, { shell: 'bash', run: prepare.run });
   assert.deepEqual(entry, {
     run: 'node publisher/scripts/publish.ts',
     env: {
@@ -375,12 +376,14 @@ test('the workflow prepares and runs the publisher from git with only checked pa
     git('add', 'scripts');
     const tree = git('write-tree');
     rmSync(join(cwd, 'scripts'), { recursive: true });
-    const stage = release.steps.find((step) => step.id === 'stage')?.run;
+    const stage = release.steps.find((step) => step.id === 'stage');
     const [, , download, prepare, entry] = publish.steps;
-    assert.ok(stage && upload && download?.with && prepare?.run && entry?.run);
+    assert.ok(stage && upload && download?.with && prepare && entry?.run);
     const version = '1.2.3-next.4';
-    const prepareFiles = (script: string, directory: string): void => {
-      const result = spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
+    const prepareFiles = (step: Step, directory: string): void => {
+      assert.ok(step.run);
+      const flags = step.shell === 'bash' ? ['--noprofile', '--norc', '-eo', 'pipefail'] : ['-e'];
+      const result = spawnSync(step.shell ?? 'bash', [...flags, '-c', step.run], {
         cwd: directory,
         env: { ...env, GITHUB_SHA: tree },
         encoding: 'utf8',
@@ -448,7 +451,7 @@ echo "$@" >> writes
         'package.json',
       ]);
       cpSync(source, artifact, { recursive: true });
-      prepareFiles(prepare.run, cwd);
+      prepareFiles(prepare, cwd);
       if (mismatch) {
         refuse(version, 'next', /do not match the requested version/);
       } else {

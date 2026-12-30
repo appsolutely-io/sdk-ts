@@ -138,7 +138,8 @@ jobs:
           name: package
           path: release-packages
       # Keep executable code separate from files produced by the job that installed dependencies.
-      - run: |
+      - shell: bash
+        run: |
           mkdir -p publisher/packages/asly-sdk
           git archive "$GITHUB_SHA" scripts/publish.ts scripts/lib/{registry,release,alias,spec}.ts | tar -x -C publisher
           cp release-packages/package.json publisher/
