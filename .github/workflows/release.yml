@@ -13,7 +13,7 @@ on:
         description: The aio release tag to generate from, e.g. v0.7.0
         required: true
       version:
-        description: The package version to publish, e.g. 0.2.0
+        description: Package version, e.g. 0.2.0-next.0 (next) or 0.2.0 (latest)
         required: true
 
 permissions:
@@ -30,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      dist_tag: ${{ steps.decide.outputs.dist_tag }}
     env:
       AIO_TAG: ${{ inputs.aio_tag }}
       VERSION: ${{ inputs.version }}
@@ -132,13 +134,17 @@ jobs:
         with:
           name: package
           path: .release
-      # Exactly one tarball each, the main package first and then the alias that pins it; --tag latest
-      # overrides publishConfig's next.
+      # The alias pins the main package, so publish it second under the same explicit tag.
       - run: |
+          case "$DIST_TAG" in
+            next|latest) ;;
+            *) echo 'Missing or invalid release dist-tag' >&2; exit 1 ;;
+          esac
           for directory in .release .release/alias; do
             set -- "$directory"/*.tgz
             if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then echo "Expected one tarball in $directory, found $#." >&2; exit 1; fi
-            npm publish "$1" --provenance --access public --tag latest --ignore-scripts
+            npm publish "$1" --provenance --access public --tag "$DIST_TAG" --ignore-scripts
           done
         env:
+          DIST_TAG: ${{ needs.release.outputs.dist_tag }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

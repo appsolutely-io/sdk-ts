@@ -1,4 +1,4 @@
-// Decides what a release run does and writes it to $GITHUB_OUTPUT as mode=release|publish-recorded;
+// Writes the release mode and npm dist-tag to $GITHUB_OUTPUT;
 // refuses, exiting non-zero with the reason, otherwise. --aio is a checkout of aio with its history.
 //   pnpm release:decide --aio .aio --aio-tag v0.7.0 --version 0.2.0
 import { execFileSync } from 'node:child_process';
@@ -14,7 +14,7 @@ const aio = values.aio;
 const aioTag = values['aio-tag'];
 const version = values.version;
 if (aio === undefined || aioTag === undefined || version === undefined) {
-  throw new Error('Usage: pnpm release:decide --aio <aio checkout> --aio-tag vX.Y.Z --version X.Y.Z');
+  throw new Error('Usage: pnpm release:decide --aio <aio checkout> --aio-tag vX.Y.Z --version X.Y.Z[-prerelease]');
 }
 
 const manifest = readManifest();
@@ -65,5 +65,5 @@ if (decision.mode === 'refuse') {
 }
 console.log(`Release mode: ${decision.mode}.`);
 if (process.env['GITHUB_OUTPUT'] !== undefined) {
-  appendFileSync(process.env['GITHUB_OUTPUT'], `mode=${decision.mode}\n`);
+  appendFileSync(process.env['GITHUB_OUTPUT'], `mode=${decision.mode}\ndist_tag=${decision.distTag}\n`);
 }
