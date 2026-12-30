@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { relative } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import openapiTS, { astToString, type OpenAPI3 } from 'openapi-typescript';
 import { parse } from 'yaml';
 import { operations } from './operations.ts';
@@ -49,7 +49,16 @@ export async function generatedFiles(text: string): Promise<Map<string, string>>
 }
 
 export async function generatedDrift(document: string): Promise<string | null> {
-  for (const [file, expected] of await generatedFiles(document)) {
+  const files = await generatedFiles(document);
+  const directory = dirname(GENERATED_FILE);
+  if (existsSync(directory)) {
+    for (const name of readdirSync(directory)) {
+      const file = join(directory, name);
+      if (!files.has(file))
+        return `Unexpected generated file ${relative(process.cwd(), file)}. Remove stale outputs before regenerating.`;
+    }
+  }
+  for (const [file, expected] of files) {
     if (!existsSync(file) || readFileSync(file, 'utf8') !== expected) {
       return `${relative(process.cwd(), file)} is not what spec/openapi.yaml generates. Run pnpm generate.`;
     }

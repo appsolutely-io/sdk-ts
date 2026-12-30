@@ -109,6 +109,7 @@ test('a newly documented keyed operation generates a buildable client that suppl
       },
     };
     writeFileSync(join(work, 'spec/openapi.yaml'), stringify(document));
+    const stale = join(work, 'src/generated/obsolete.ts');
     for (const args of [
       ['scripts/generate.ts'],
       [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json'],
@@ -134,6 +135,13 @@ assert.equal(keys[1], 'own-key');`,
       }
       const result = spawnSync(process.execPath, args, { cwd: work, encoding: 'utf8' });
       assert.equal(result.status, 0, `${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
+      if (args[0] === 'scripts/generate.ts') {
+        writeFileSync(stale, 'export {};\n');
+        const check = spawnSync(process.execPath, ['scripts/generate.ts', '--check'], { cwd: work, encoding: 'utf8' });
+        assert.equal(check.status, 1);
+        assert.match(check.stderr, /obsolete\.ts/);
+        rmSync(stale);
+      }
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
