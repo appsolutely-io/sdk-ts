@@ -18,6 +18,8 @@ const packageName = readManifest().name;
 const aliasName = String(readAliasManifest().name);
 
 const consumerSource = `import { createClient, type Product } from '${packageName}';
+// @ts-expect-error the internal route index must also stay out of type-only exports
+import type { routes } from '${packageName}';
 
 type IsAny<T> = 0 extends 1 & T ? true : false;
 type Assert<T extends false> = T;
@@ -96,7 +98,7 @@ if (names.length === 0 || JSON.stringify(aliased) !== JSON.stringify(names) || n
 }
 `;
 
-const aliasConsumerSource = consumerSource.replace(`from '${packageName}'`, `from '${aliasName}'`);
+const aliasConsumerSource = consumerSource.replaceAll(`from '${packageName}'`, `from '${aliasName}'`);
 
 const resolutions = {
   nodenext: { module: 'NodeNext', moduleResolution: 'NodeNext' },
