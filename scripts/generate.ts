@@ -1,9 +1,8 @@
-// Writes the client types and keyed operations from the committed document; --check refuses drift.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, relative } from 'node:path';
 import { parseArgs } from 'node:util';
-import { generateSchema, generatedDrift } from './lib/generate.ts';
-import { GENERATED_FILE, SPEC_FILE } from './lib/spec.ts';
+import { generatedFiles, generatedDrift } from './lib/generate.ts';
+import { SPEC_FILE } from './lib/spec.ts';
 
 const { values } = parseArgs({ options: { check: { type: 'boolean', default: false } } });
 const document = readFileSync(SPEC_FILE, 'utf8');
@@ -14,9 +13,11 @@ if (values.check) {
     console.error(drift);
     process.exit(1);
   }
-  console.log('src/generated/schema.ts is up to date.');
+  console.log('Generated files are up to date.');
 } else {
-  mkdirSync(dirname(GENERATED_FILE), { recursive: true });
-  writeFileSync(GENERATED_FILE, await generateSchema(document));
-  console.log('Wrote src/generated/schema.ts.');
+  for (const [file, content] of await generatedFiles(document)) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+    console.log(`Wrote ${relative(process.cwd(), file)}.`);
+  }
 }

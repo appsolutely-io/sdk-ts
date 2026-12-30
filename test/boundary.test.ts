@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { matchesBoundary, scanPaths } from '../scripts/lib/boundary.ts';
-import { GENERATED_FILE, SPEC_FILE } from '../scripts/lib/spec.ts';
+import { GENERATED_FILE, ROUTES_FILE, SPEC_FILE } from '../scripts/lib/spec.ts';
 
 const rules = ['violet', 'exampleorg secretkit'].map((value) => ({
   length: value.length,
@@ -45,5 +45,5 @@ test('a scan names the file and line of each placeholder hit, in nested director
 });
 
 test('the pinned document and the client generated from it are clean', () => {
-  assert.deepEqual(scanPaths([SPEC_FILE, GENERATED_FILE]), []);
+  assert.deepEqual(scanPaths([SPEC_FILE, GENERATED_FILE, ROUTES_FILE]), []);
 });

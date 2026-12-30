@@ -8,10 +8,11 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import {
@@ -341,6 +342,56 @@ test('only the default branch can upload packages after all release checks pass'
       checks.some((commands) => commands.includes(check)),
       `Missing required check before upload: ${check}`,
     );
+  }
+});
+
+test('the release records every generated output for a clean publish-recorded retry', () => {
+  const step = release.steps.find(({ run }) => run?.includes('git add '));
+  assert.equal(step?.if, "steps.decide.outputs.mode == 'release'");
+  const files = step?.run?.match(/^git add (.+)$/m)?.[1]?.split(/\s+/);
+  assert.ok(files);
+  const cwd = mkdtempSync(join(tmpdir(), 'sdk-record-'));
+  try {
+    const env = { HOME: cwd, PATH: '/usr/bin:/bin' };
+    const git = (...args: string[]): void => {
+      execFileSync('git', args, { cwd, env });
+    };
+    git('init', '-q');
+    for (const file of ['scripts', 'package.json', 'packages/asly-sdk/package.json', 'spec/openapi.yaml']) {
+      cpSync(file, join(cwd, file), { recursive: true });
+    }
+    symlinkSync(join(process.cwd(), 'node_modules'), join(cwd, 'node_modules'), 'dir');
+    const generate = (directory: string, ...args: string[]) =>
+      spawnSync(process.execPath, ['scripts/generate.ts', ...args], { cwd: directory, env, encoding: 'utf8' });
+    const contents = (): string[] =>
+      readdirSync(cwd, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative(cwd, join(entry.parentPath, entry.name)));
+    const inputs = new Set(contents());
+    const result = generate(cwd);
+    assert.equal(result.status, 0, result.stderr);
+    const outputs = contents().filter((file) => !inputs.has(file));
+    assert.ok(outputs.includes('src/generated/routes.ts'));
+    assert.deepEqual(
+      [...files].sort(),
+      ['package.json', 'packages/asly-sdk/package.json', 'spec/openapi.yaml', ...outputs].sort(),
+    );
+    git('add', 'scripts', ...files);
+    const retry = join(cwd, 'retry');
+    git('checkout-index', '--all', '--prefix=retry/');
+    const check = generate(retry, '--check');
+    assert.equal(check.status, 0, check.stderr);
+    for (const file of outputs) {
+      const output = join(retry, file);
+      const original = readFileSync(output);
+      writeFileSync(output, 'stale');
+      const drift = generate(retry, '--check');
+      assert.equal(drift.status, 1);
+      assert.ok(drift.stderr.includes(file), drift.stderr);
+      writeFileSync(output, original);
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
   }
 });
 

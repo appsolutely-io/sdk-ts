@@ -128,6 +128,10 @@ assert.match(keys[0], /^[0-9a-f-]{36}$/);
 assert.equal(keys[1], 'own-key');`,
       ],
     ]) {
+      if (args[0] === '--input-type=module') {
+        // The browser entry must load without the server route index, even through transitive imports.
+        rmSync(join(work, 'dist/generated/routes.js'));
+      }
       const result = spawnSync(process.execPath, args, { cwd: work, encoding: 'utf8' });
       assert.equal(result.status, 0, `${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
     }

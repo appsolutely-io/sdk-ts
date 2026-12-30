@@ -90,6 +90,7 @@ import * as alias from '${aliasName}';
 
 const names = Object.keys(main).sort();
 const aliased = Object.keys(alias).sort();
+if ('routes' in main || 'routes' in alias) throw new Error('The internal route index is exported.');
 if (names.length === 0 || JSON.stringify(aliased) !== JSON.stringify(names) || names.some((name) => alias[name] !== main[name])) {
   throw new Error('The alias does not re-export the main package as the same objects: ' + JSON.stringify({ names, aliased }));
 }
@@ -159,7 +160,14 @@ try {
     }
 
     const installed = join(project, 'node_modules', ...packageName.split('/'));
-    const hits = scanPaths([installed, join(project, 'node_modules', ...aliasName.split('/'))]);
+    const packages = [installed, join(project, 'node_modules', ...aliasName.split('/'))];
+    for (const directory of packages) {
+      const { exports } = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+      if (Object.keys(exports).length !== 1 || !Object.hasOwn(exports, '.')) {
+        throw new Error(`Expected only the root export in ${directory}`);
+      }
+    }
+    const hits = scanPaths(packages);
     if (hits.length > 0) {
       throw new Error(`The installed package carries boundary vocabulary:\n${hits.join('\n')}`);
     }
