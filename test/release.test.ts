@@ -319,11 +319,20 @@ test('only the default branch can upload packages after all release checks pass'
     0,
     release.steps.findIndex((step) => step.with === upload),
   );
-  const checks = beforeUpload.flatMap((step) =>
+  const checks = beforeUpload.map((step) =>
     step.if === undefined && !step['continue-on-error'] ? (step.run?.split(' && ') ?? []) : [],
   );
-  for (const check of ['pnpm verify', 'pnpm check:publishable --aio-tag "$AIO_TAG"', 'node scripts/check-alias.ts']) {
-    assert.ok(checks.includes(check), `Missing required check before upload: ${check}`);
+  const verify = checks.findIndex((commands) => commands.includes('pnpm verify'));
+  assert.ok(verify >= 0, 'Missing required check before upload: pnpm verify');
+  for (const command of ['pnpm generate', 'pnpm set-version "$VERSION"']) {
+    const index = beforeUpload.findIndex(({ run }) => run?.split('\n').includes(command));
+    assert.ok(index >= 0 && index < verify, `Expected ${command} before pnpm verify`);
+  }
+  for (const check of ['pnpm check:publishable --aio-tag "$AIO_TAG"', 'node scripts/check-alias.ts']) {
+    assert.ok(
+      checks.some((commands) => commands.includes(check)),
+      `Missing required check before upload: ${check}`,
+    );
   }
 });
 
