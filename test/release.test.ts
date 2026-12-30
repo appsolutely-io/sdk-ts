@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -318,7 +327,7 @@ test('the serialized publish job uses the checked helper and the selected dist-t
 });
 
 test('the workflow prepares and runs the publisher from git with only checked packages and no dependencies', () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'sdk-publish-'));
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'sdk-publish-')));
   try {
     const build = join(cwd, 'build');
     const env = { HOME: cwd, PATH: '/usr/bin:/bin' };
@@ -351,7 +360,17 @@ test('the workflow prepares and runs the publisher from git with only checked pa
     const [command, ...args] = entry.run.split(' ');
     assert.equal(command, 'node');
     const log = join(cwd, 'writes');
-    writeFileSync(join(cwd, 'npm'), '#!/bin/sh\necho "$@" >> writes\n', { mode: 0o755 });
+    writeFileSync(
+      join(cwd, 'npm'),
+      `#!/bin/sh
+case "$2" in
+  /*) [ -f "$2" ] || exit 1 ;;
+  *) exit 1 ;;
+esac
+echo "$@" >> writes
+`,
+      { mode: 0o755 },
+    );
     writeFileSync(
       join(cwd, 'registry.mjs'),
       `globalThis.fetch = async () => Response.json({ error: 'Not found' }, { status: 404 });`,
@@ -400,7 +419,7 @@ test('the workflow prepares and runs the publisher from git with only checked pa
         assert.equal(
           result.writes,
           ['main.tgz', 'alias/alias.tgz']
-            .map((file) => `publish ${destination}/${file} --provenance --access public --tag next --ignore-scripts\n`)
+            .map((file) => `publish ${join(artifact, file)} --provenance --access public --tag next --ignore-scripts\n`)
             .join(''),
         );
         refuse(version, undefined, /dist-tag/);
