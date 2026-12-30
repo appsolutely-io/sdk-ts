@@ -111,12 +111,32 @@ for (const [version, tag] of [
   }
 }
 
+test('a failed alias write resumes from fresh metadata without repeating the main write', async () => {
+  const version = '0.2.0';
+  const calls: string[] = [];
+  const request = async (url: string): Promise<Response> => {
+    const name = decodeURIComponent(new URL(url).pathname.slice(1));
+    if (name === main && calls.length > 0) return metadata(main, version, 'same', false);
+    return Response.json({ name, versions: { '0.1.0': { name, version: '0.1.0' } } });
+  };
+  const attempt = () =>
+    publishChecked(root, version, 'latest', request, (args) => {
+      calls.push(args[1]!);
+      if (calls.length === 2) throw new Error('alias write failed');
+    });
+  await assert.rejects(attempt(), /alias write failed/);
+  await attempt();
+  assert.deepEqual(calls, [files[0], files[1], files[1]]);
+});
+
 test('uncertain registry answers never authorize a write', async () => {
   const version = '0.2.0';
   for (const response of [
     new Response('not JSON'),
     Response.json({ error: 'Unauthorized' }, { status: 401 }),
     Response.json({ error: 'Not found' }),
+    Response.json({ error: 'Unexpected response' }, { status: 404 }),
+    Response.json({ name: main, versions: { invalid: {} } }),
     Response.json({ name: main, versions: [] }),
     Response.json({ name: alias, versions: {} }),
     Response.json({ name: main, versions: { [version]: { name: main, version } } }),

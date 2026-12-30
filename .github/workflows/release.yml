@@ -99,6 +99,10 @@ jobs:
       # Packing builds dist/, so the check below reads exactly the files the tarball carries.
       - run: pnpm pack --pack-destination .release && pnpm check:publishable --aio-tag "$AIO_TAG"
       - run: mkdir -p .release/alias && node scripts/check-alias.ts && (cd packages/asly-sdk && npm pack --ignore-scripts --pack-destination ../../.release/alias)
+      # Only the committed helper and its built-in-only imports run with publishing permissions.
+      - run: |
+          git archive "$GITHUB_SHA" scripts/publish.ts scripts/lib/{registry,release,alias,spec}.ts | tar -x -C .release
+          cp --parents package.json packages/asly-sdk/package.json .release/
       - uses: actions/upload-artifact@v6
         with:
           name: package
@@ -134,17 +138,8 @@ jobs:
         with:
           name: package
           path: .release
-      # The alias pins the main package, so publish it second under the same explicit tag.
-      - run: |
-          case "$DIST_TAG" in
-            next|latest) ;;
-            *) echo 'Missing or invalid release dist-tag' >&2; exit 1 ;;
-          esac
-          for directory in .release .release/alias; do
-            set -- "$directory"/*.tgz
-            if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then echo "Expected one tarball in $directory, found $#." >&2; exit 1; fi
-            npm publish "$1" --provenance --access public --tag "$DIST_TAG" --ignore-scripts
-          done
+      - run: node .release/scripts/publish.ts
         env:
+          VERSION: ${{ inputs.version }}
           DIST_TAG: ${{ needs.release.outputs.dist_tag }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

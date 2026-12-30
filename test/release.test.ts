@@ -42,7 +42,7 @@ test('a newer aio release with a higher package version is released', () => {
 });
 
 test('the first release publishes the version the manifest already holds, from an untagged pin', () => {
-  const first = state({ version: '0.1.0', pinTag: null, published: [] });
+  const first = state({ version: '0.1.0', pinTag: null, published: [], aliasPublished: [] });
   assert.deepEqual(decideRelease(first), { mode: 'release', distTag: 'latest' });
 });
 
@@ -127,7 +127,7 @@ test('pre-releases use next even for a client-only change or the first untagged 
   for (const version of ['0.2.0-next.0', '0.2.0-beta.1', '0.2.0-0', '0.2.0-x-y.01a']) {
     const expected = { mode: 'release', distTag: 'next' };
     assert.deepEqual(decideRelease(state({ version, aioTag: 'v0.6.0' })), expected);
-    const first = state({ version, manifestVersion: version, pinTag: null, published: [] });
+    const first = state({ version, manifestVersion: version, pinTag: null, published: [], aliasPublished: [] });
     assert.deepEqual(decideRelease(first), expected);
   }
 });
@@ -193,7 +193,6 @@ test('the decision CLI writes the mode and dist-tag without a registry or checko
         return [{ versions: new Map() }, { versions: new Map([['0.2.0-next.0', {}]]) }];
       }`,
     );
-    writeFileSync(join(cwd, 'npm'), '#!/bin/sh\n[ "$1" = view ] || exit 1\necho "[]"\n', { mode: 0o755 });
     writeFileSync(join(cwd, 'git'), '#!/bin/sh\nif [ "$2" = --points-at ]; then echo v0.2.0-next.0; fi\n', {
       mode: 0o755,
     });

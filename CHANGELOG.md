@@ -13,6 +13,10 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Generate the complete Site API surface at aio commit `efbdc4df4`, including announcements, account deletion, member inbox and changes, message preferences, realtime transport metadata, order payment-method switching, backend member-message delivery and address reference data. The pin remains untagged (`tag: null`); package versions are unchanged.
 - Opt-in conditional reads through documented `If-None-Match` headers. `GET` and `request('get', ...)` return a bodyless 304 with the original Response and neither data nor error; callers retain their saved representation and inspect the status.
 
+### Fixed
+
+- Release retries can finish a partially published pair on `next` or `latest`. Use **Re-run failed jobs** or dispatch the same inputs at the recorded commit. A new dispatch refuses a complete pair or an unrecorded publication; choose a new version if the default branch has moved. Before publishing, the job checks both names again and skips only tarballs matching npm integrity. A lookup failure, different content or a newer version stops publication, so retries cannot move either dist-tag backwards. After a higher pre-release, ship fixes in the next pre-release or its final version.
+
 ### Compatibility
 
 - The regenerated `Order` type requires `attempts`; order fixtures must provide it. The bundled order answers now include empty attempt lists. Order payment methods and current-payment references, address region/entry fields and the payment-method-switched event are typed from the adopted document.

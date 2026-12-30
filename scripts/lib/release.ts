@@ -71,8 +71,8 @@ export interface ReleaseState {
   pinTag: string | null;
   /** This repository's tags pointing at the commit the run started from. */
   headTags: string[];
-  /** Every version of the package npm already has. */
   published: string[];
+  aliasPublished: string[];
   /** Whether the commit the pin names is in the history of `aioTag`, so the release loses nothing the pin had. */
   aioTagContainsPin: boolean;
   /** Whether this repository already has the tag `v<version>`, anywhere. */
@@ -96,30 +96,23 @@ export function decideRelease(state: ReleaseState): ReleaseDecision {
   if (distTag === null) {
     return refuse(`${state.version} is not a package version (X.Y.Z or X.Y.Z-prerelease)`);
   }
-  if (state.published.includes(state.version)) {
+  const recorded = state.manifestVersion === state.version && state.headTags.includes(`v${state.version}`);
+  if (!recorded && state.versionTagged) {
+    return refuse(`v${state.version} is already tagged at another commit; choose a new version`);
+  }
+  const newer = newerPublication(state.version, [...state.published, ...state.aliasPublished]);
+  if (newer) return refuse(newer);
+  const main = state.published.includes(state.version);
+  const alias = state.aliasPublished.includes(state.version);
+  if ((main && alias) || (!recorded && (main || alias))) {
     return refuse(`version ${state.version} is already on npm`);
   }
-  // A retry must not move a dist-tag behind a version published since the recording.
-  const newestPublished = state.published
-    .filter((version) => packageDistTag(version) !== null)
-    .sort(compareVersions)
-    .at(-1);
-  if (newestPublished !== undefined && compareVersions(state.version, newestPublished) <= 0) {
-    return refuse(`${state.version} is not newer than the published ${newestPublished}`);
-  }
-
-  const recorded = state.manifestVersion === state.version && state.headTags.includes(`v${state.version}`);
   if (recorded) {
     return state.pinTag === state.aioTag
       ? { mode: 'publish-recorded', distTag }
       : refuse(`v${state.version} was recorded from aio ${String(state.pinTag)}, not ${state.aioTag}`);
   }
 
-  if (state.versionTagged) {
-    return refuse(
-      `v${state.version} is already tagged at another commit; publish it from that commit or choose a new version`,
-    );
-  }
   if (compareVersions(state.version, state.manifestVersion) < 0) {
     return refuse(`${state.version} is older than the recorded ${state.manifestVersion}`);
   }
@@ -133,10 +126,9 @@ export function decideRelease(state: ReleaseState): ReleaseDecision {
   return { mode: 'release', distTag };
 }
 
-/** The versions `npm view <name> versions --json` printed: a string for one version, a list for several. */
-export function parsePublishedVersions(output: string): string[] {
-  const versions: unknown = JSON.parse(output);
-  return Array.isArray(versions) ? versions.map(String) : [String(versions)];
+export function newerPublication(version: string, published: string[]): string | null {
+  const newer = published.find((candidate) => compareVersions(version, candidate) < 0);
+  return newer === undefined ? null : `${version} is not newer than the published ${newer}`;
 }
 
 export interface WatchVerdict {

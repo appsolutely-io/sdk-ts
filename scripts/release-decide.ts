@@ -4,7 +4,8 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { decideRelease, parsePublishedVersions } from './lib/release.ts';
+import { readPublished } from './lib/registry.ts';
+import { decideRelease } from './lib/release.ts';
 import { readManifest, readPin } from './lib/spec.ts';
 
 const { values } = parseArgs({
@@ -19,23 +20,6 @@ if (aio === undefined || aioTag === undefined || version === undefined) {
 
 const manifest = readManifest();
 
-function publishedVersions(): string[] {
-  try {
-    return parsePublishedVersions(
-      execFileSync('npm', ['view', manifest.name, 'versions', '--json'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }),
-    );
-  } catch (error) {
-    // A package npm has never seen answers E404; any other failure must not read as "nothing published".
-    if (String((error as { stderr?: unknown }).stderr).includes('E404')) {
-      return [];
-    }
-    throw error;
-  }
-}
-
 function tagContains(checkout: string, commit: string): boolean {
   try {
     execFileSync('git', ['-C', checkout, 'merge-base', '--is-ancestor', commit, `refs/tags/${aioTag}`], {
@@ -48,13 +32,15 @@ function tagContains(checkout: string, commit: string): boolean {
   }
 }
 
+const [main, alias] = await readPublished();
 const decision = decideRelease({
   aioTag,
   version,
   manifestVersion: manifest.version,
   pinTag: readPin().tag,
   headTags: execFileSync('git', ['tag', '--points-at', 'HEAD'], { encoding: 'utf8' }).split('\n').filter(Boolean),
-  published: publishedVersions(),
+  published: [...main.versions.keys()],
+  aliasPublished: [...alias.versions.keys()],
   aioTagContainsPin: tagContains(aio, readPin().commit),
   versionTagged: execFileSync('git', ['tag', '--list', `v${version}`], { encoding: 'utf8' }).trim() !== '',
 });
