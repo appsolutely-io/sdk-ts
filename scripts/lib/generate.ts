@@ -32,7 +32,9 @@ export function generateSchema(text: string): Promise<string> {
 
 export async function generatedFiles(text: string): Promise<Map<string, string>> {
   const document: OpenAPI3 = parse(text);
-  const { routes, unclassified } = routeIndex(document);
+  const { routes, unclassified, unused } = routeIndex(document);
+  if (unused.length)
+    throw new Error(`Unused address classifications. Remove them from scripts/lib/addresses.ts:\n${unused.join('\n')}`);
   if (unclassified.length) console.info(`Address fields outside eligible responses:\n${unclassified.join('\n')}`);
   return new Map([
     [GENERATED_FILE, await clientSchema(document)],

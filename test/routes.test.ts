@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { OpenAPI3, SchemaObject, ReferenceObject } from 'openapi-typescript';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
+import { generatedFiles, generateSchema } from '../scripts/lib/generate.ts';
 import { routeIndex } from '../scripts/lib/routes.ts';
 import { SPEC_FILE } from '../scripts/lib/spec.ts';
 import { routes } from '../src/generated/routes.ts';
@@ -35,26 +36,54 @@ test('the index covers exactly the versioned paths, including the version root a
       .sort(),
     ['broadcasting-authMeRealtime', 'hub-tokenMeRealtime'],
   );
-  for (const id of [
-    'getApiVersion',
-    'listAnnouncements',
-    'listMeMessages',
-    'createMeTrial',
-    'end-othersMeSession',
-    'createMeCheckoutSession',
-    'deleteMeSession',
-    'listMeOrders',
-  ] as const) {
-    assert.equal(route(id).page, true, id);
-  }
-  for (const id of [
-    'getMeRealtime',
-    'evaluatePublicAppConfigFlags',
-    'evaluateMemberAppConfigFlags',
-    'getMe',
-  ] as const) {
-    assert.equal(route(id).page, false, id);
-  }
+  assert.deepEqual(
+    routes
+      .filter((route) => route.page)
+      .map(({ id }) => id)
+      .sort(),
+    [
+      'acceptMeOrganisationTransfer',
+      'cancelMeOrganisationRecoveryBinding',
+      'cancelMeOrganisationTransfer',
+      'cancelMeSubscription',
+      'changeMeSubscription',
+      'closeMeOrganisationReplacement',
+      'completeMeOrganisationReplacement',
+      'createCheckoutSession',
+      'createMeCheckoutSession',
+      'createMeDeletion',
+      'createMeOrganisationBinding',
+      'createMeOrganisationRecoveryBinding',
+      'createMeOrganisationReplacement',
+      'createMePortalSession',
+      'createMeTrial',
+      'createPortalSession',
+      'deleteMeSession',
+      'dissolveMeOrganisation',
+      'end-othersMeSession',
+      'getApiVersion',
+      'getCheckoutSession',
+      'getMeBillingEntry',
+      'getMeCheckoutSession',
+      'getMeDeletion',
+      'getMeOrder',
+      'getMeOrganisationBillingOperation',
+      'intentsMeStorePurchase',
+      'intentsStorePurchase',
+      'listAnnouncements',
+      'listMeAnnouncements',
+      'listMeMessages',
+      'listMeOrders',
+      'listMeSubscriptions',
+      'pullSync.meOrder',
+      'reconcileMeOrganisationBinding',
+      'reconcileMeOrganisationRecoveryBinding',
+      'reconcileMeOrganisationReplacement',
+      'resumeMeSubscription',
+      'switchMeOrder',
+      'takeoverMeOrganisationBilling',
+    ],
+  );
   const bulk = route('evaluatePublicAppConfigFlags');
   assert.deepEqual(bulk.parameters, { client_id: 'uuid' });
   assert.equal(bulk.responses['304']?.content, false);
@@ -260,4 +289,158 @@ test('a shared page field propagates through variants, while the same name elsew
     /nested.verify_url/,
   );
   assert.throws(() => routeIndex(fixture(ref('schemas/Missing'))), /Missing/);
+});
+
+const uri = { type: 'string', format: 'uri' } as const;
+const array = (items: SchemaObject): SchemaObject => ({ type: 'array', items });
+for (const [kind, schema] of Object.entries({
+  array: array(uri),
+  map: { type: 'object', additionalProperties: uri },
+  nested: array(array(uri)),
+} satisfies Record<string, SchemaObject>)) {
+  test(`URI values retain their enclosing property (${kind})`, () => {
+    const doc = fixture({ type: 'object', properties: { images: schema } });
+    assert.throws(() => routeIndex(doc), /^submit 422: submit 422\.images$/m);
+  });
+}
+
+test('a root URI uses its response location and explains both classification lists', () => {
+  assert.throws(
+    () => routeIndex(fixture(uri)),
+    (error: Error) => {
+      assert.match(error.message, /submit 422: submit 422\n|submit 422: submit 422$/);
+      assert.match(error.message, /scripts\/lib\/addresses\.ts/);
+      assert.match(error.message, /pages.*page destinations.*nonPages.*other addresses/);
+      return true;
+    },
+  );
+});
+
+test('a path item cannot hide a method beside a reference in either generator', async () => {
+  const doc = fixture({ type: 'string' });
+  Object.assign(doc.paths!['/api/v1/{id}']!, { get: { operationId: 'hidden', responses: {} } });
+  const problem = /\/api\/v1\/\{id\}.*\$ref.*get.*hidden/;
+  assert.throws(() => routeIndex(doc), problem);
+  await assert.rejects(generateSchema(stringify(doc)), problem);
+});
+
+test('refuses a reference sibling even in the middle of a parameter chain', async () => {
+  const doc = fixture({ type: 'string' });
+  const parameters = doc.components!.parameters!;
+  parameters.Original = parameters.Id!;
+  parameters.Id = { ...ref('parameters/Original'), description: 'Override' };
+  await assert.rejects(generateSchema(stringify(doc)), /submit.*parameter.*\$ref.*description/);
+});
+
+test('a schema reads both the reference and its sibling constraints', () => {
+  const doc = fixture({ type: 'object', properties: { image: { ...ref('schemas/Image'), format: 'uri' } } });
+  doc.components!.schemas = { Image: { type: 'string' } };
+  assert.throws(() => routeIndex(doc), /submit 422.*image/);
+});
+
+test('refuses unknown path item methods', () => {
+  const doc = fixture({ type: 'string' });
+  Object.assign(doc.components!.pathItems!.Resource!, { search: { operationId: 'searchItems', responses: {} } });
+  assert.throws(() => routeIndex(doc), /\/api\/v1\/\{id\}.*search.*searchItems/);
+});
+
+for (const keyword of ['contentSchema', 'unevaluatedItems', 'x-unknown']) {
+  test(`refuses unsupported schema keyword ${keyword} with the operation and field`, () => {
+    const doc = fixture({ type: 'object', properties: { image: { type: 'string', [keyword]: uri } } });
+    assert.throws(() => routeIndex(doc), new RegExp(`submit 422.*image.*${keyword}`));
+  });
+}
+
+for (const [component, name, field] of [
+  ['headers', 'Next', 'content'],
+  ['parameters', 'Id', 'content'],
+  ['responses', 'Error', 'links'],
+] as const) {
+  test(`refuses unsupported ${component} field ${field}`, () => {
+    const doc = fixture({ type: 'string' });
+    const target = doc.components![component]![name]!;
+    if ('schema' in target) delete target.schema;
+    Object.assign(target, { [field]: field === 'content' ? json(uri).content : {} });
+    assert.throws(() => routeIndex(doc), new RegExp(`submit.*${field}`));
+  });
+}
+
+for (const keyword of ['anyOf', 'oneOf', 'allOf'] as const) {
+  test(`header ${keyword} preserves URI references and sensitivity across branches`, () => {
+    const doc = fixture({ type: 'string' });
+    doc.components!.schemas = { Next: { type: 'string', format: 'uri-reference' } };
+    doc.components!.headers = {
+      Next: { schema: { type: 'string', [keyword]: [ref('schemas/Next'), { 'x-aio-sensitive': true }] } },
+    };
+    const response = routeIndex(doc).routes[0]!.responses['422']!;
+    assert.deepEqual(response.uriHeaders, ['X-Next']);
+    assert.deepEqual(response.sensitiveHeaders, ['X-Next']);
+  });
+}
+
+test('a renamed sensitive property in a realtime success still prevents forwarding', () => {
+  const doc = structuredClone(document);
+  const credential = doc.components!.schemas!.RealtimeHubToken!;
+  assert.ok('properties' in credential && credential.properties?.access_token);
+  credential.properties.token = credential.properties.access_token;
+  delete credential.properties.access_token;
+  assert.deepEqual(
+    routeIndex(doc)
+      .routes.filter(({ access }) => access === 'push')
+      .map(({ id }) => id)
+      .sort(),
+    ['broadcasting-authMeRealtime', 'hub-tokenMeRealtime'],
+  );
+});
+
+test('only successful realtime answers with sensitive fields prevent forwarding', () => {
+  const schema = array({ type: 'object', properties: { credential: { type: 'string', 'x-aio-sensitive': true } } });
+  const doc = fixture(schema);
+  const item = doc.components!.pathItems!.Resource!;
+  assert.ok('post' in item && item.post && !('$ref' in item.post));
+  item.post['x-aio-requires'] = 'realtime';
+  assert.equal(routeIndex(doc).routes[0]?.access, 'member');
+  item.post.responses!['201'] = ref('responses/Error');
+  assert.equal(routeIndex(doc).routes[0]?.access, 'push');
+});
+
+function pathItem(operationId: string, name: string) {
+  return {
+    parameters: [{ in: 'path', name, required: true, schema: { type: 'string' } } as const],
+    get: { operationId, responses: {} },
+  };
+}
+
+test('refuses equivalent templates for the same method even with different parameter names', () => {
+  const doc = fixture({ type: 'string' });
+  doc.paths = { '/api/v1/a/{x}': pathItem('first', 'x'), '/api/v1/a/{y}': pathItem('second', 'y') };
+  assert.throws(() => routeIndex(doc), /second.*GET.*\/a\/\{y\}.*first/);
+});
+
+test('literal segments distinguish overlapping paths and different methods can share a template', () => {
+  const doc = fixture({ type: 'string' });
+  doc.paths!['/api/v1/a/{x}/b'] = pathItem('first', 'x');
+  doc.paths!['/api/v1/a/c/{y}'] = pathItem('second', 'y');
+  doc.paths!['/api/v1/{other}'] = pathItem('third', 'other');
+  assert.deepEqual(
+    routeIndex(doc).routes.map(({ id }) => id),
+    ['submit', 'first', 'second', 'third'],
+  );
+});
+
+for (const path of ['/api/v1/a/{x}/{y}', '/api/v1/a']) {
+  test(`requires exactly the declared path parameters for ${path}`, () => {
+    const doc = fixture({ type: 'string' });
+    doc.paths = { [path]: pathItem('lookup', 'x') };
+    assert.throws(() => routeIndex(doc), /lookup.*GET.*\/api\/v1\/a.*path parameters/);
+  });
+}
+
+test('generation refuses stale page and non-page classifications', async () => {
+  const doc = structuredClone(document);
+  const schema = doc.components!.schemas!.PortalSession!;
+  assert.ok('properties' in schema && schema.properties?.url && schema.properties.return_url);
+  delete schema.properties.url;
+  delete schema.properties.return_url;
+  await assert.rejects(generatedFiles(stringify(doc)), /Unused.*PortalSession\.return_url.*PortalSession\.url/s);
 });

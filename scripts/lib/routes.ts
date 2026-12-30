@@ -7,8 +7,8 @@ import type {
   ResponseObject,
   SchemaObject,
 } from 'openapi-typescript';
-import { inventory } from './addresses.ts';
-import { operations, resolve } from './operations.ts';
+import { classifications, inventory } from './addresses.ts';
+import { checkFields, headerFields, operations, resolve } from './operations.ts';
 
 type Access = 'backend' | 'push' | 'member' | 'public';
 interface Route {
@@ -24,13 +24,32 @@ interface Route {
   responses: Record<string, { content: boolean; headers: string[]; uriHeaders: string[]; sensitiveHeaders?: string[] }>;
 }
 
-function headerMetadata(document: OpenAPI3, entries: [string, HeaderObject][]) {
+function checkTemplate(route: Route, templates: Map<string, string>): void {
+  const names = new Set<string>();
+  const template = route.path.replace(/\{([^{}]+)\}/g, (_, name: string) => {
+    names.add(name);
+    return '{}';
+  });
+  const label = `${route.id} ${route.method} ${route.path}`;
+  const declared = Object.keys(route.parameters);
+  if (names.size !== declared.length || declared.some((name) => !names.has(name)))
+    throw new Error(`${label}: match path parameters [${declared}] to the placeholders [${[...names]}].`);
+  const key = `${route.method} ${template}`;
+  const other = templates.get(key);
+  if (other) throw new Error(`${label}: same template as ${other}. Change the method or a literal segment.`);
+  templates.set(key, route.id);
+}
+
+function headerMetadata(document: OpenAPI3, response: ResponseObject, location: string, unused: Set<string>) {
   const uriHeaders: string[] = [];
   const sensitiveHeaders: string[] = [];
-  for (const [name, header] of entries) {
-    const schema = header.schema && resolve<SchemaObject>(document, header.schema);
-    if (schema?.format === 'uri' || schema?.format === 'uri-reference') uriHeaders.push(name);
-    if (header['x-aio-sensitive'] === true || schema?.['x-aio-sensitive'] === true) sensitiveHeaders.push(name);
+  for (const [name, value] of Object.entries(response.headers ?? {})) {
+    const place = `${location} header ${name}`;
+    const header = resolve<HeaderObject>(document, value, place);
+    checkFields(header, headerFields, place);
+    const fields = inventory(document, header.schema, place, unused);
+    if (fields.uri) uriHeaders.push(name);
+    if (header['x-aio-sensitive'] === true || fields.sensitive) sensitiveHeaders.push(name);
   }
   return { uriHeaders, ...(sensitiveHeaders.length ? { sensitiveHeaders } : {}) };
 }
@@ -44,11 +63,13 @@ function accessFor(document: OpenAPI3, operation: OperationObject): Access {
   return 'backend';
 }
 
-export function routeIndex(document: OpenAPI3): { routes: Route[]; unclassified: string[] } {
+export function routeIndex(document: OpenAPI3): { routes: Route[]; unclassified: string[]; unused: string[] } {
   const routes: Route[] = [];
   const unclassified = new Set<string>();
   const failures = new Set<string>();
   const ids = new Set<string>();
+  const templates = new Map<string, string>();
+  const unused = classifications();
   for (const webhook of [false, true]) {
     const paths = webhook ? document.webhooks : document.paths;
     if (!paths) continue;
@@ -58,10 +79,12 @@ export function routeIndex(document: OpenAPI3): { routes: Route[]; unclassified:
       if (versioned && (!operation.operationId || ids.has(id)))
         throw new Error(`Missing or duplicate operationId for ${method} ${path}`);
       if (versioned) ids.add(id);
-      const body = operation.requestBody && resolve<RequestBodyObject>(document, operation.requestBody);
+      const body =
+        operation.requestBody && resolve<RequestBodyObject>(document, operation.requestBody, `${id} request body`);
       for (const entry of Object.values(body?.content ?? {})) {
-        const media = resolve<MediaTypeObject>(document, entry);
-        for (const field of inventory(document, media.schema, `${id} input`).unclassified) unclassified.add(field);
+        const media = resolve<MediaTypeObject>(document, entry, `${id} input`);
+        for (const field of inventory(document, media.schema, `${id} input`, unused).unclassified)
+          unclassified.add(field);
       }
       const route: Route = {
         id,
@@ -74,38 +97,43 @@ export function routeIndex(document: OpenAPI3): { routes: Route[]; unclassified:
         page: false,
         responses: {},
       };
-      const requestHeaders: [string, HeaderObject][] = [];
       for (const parameter of parameters.values()) {
-        if (parameter.in === 'header') requestHeaders.push([parameter.name, parameter]);
+        const location = `${id} ${parameter.in}`;
         const input = { properties: { [parameter.name]: parameter.schema ?? {} } };
-        for (const field of inventory(document, input, `${id} ${parameter.in}`).unclassified) unclassified.add(field);
+        const fields = inventory(document, input, location, unused);
+        for (const field of fields.unclassified) unclassified.add(field);
+        if (parameter.in === 'header' && (parameter['x-aio-sensitive'] === true || fields.sensitive))
+          (route.sensitiveHeaders ??= []).push(parameter.name);
         if (parameter.in === 'query') route.query.push(parameter.name);
         if (parameter.in === 'path') {
-          const schema = parameter.schema && resolve<SchemaObject>(document, parameter.schema);
+          const schema =
+            parameter.schema && resolve<SchemaObject>(document, parameter.schema, `${location} ${parameter.name}`);
           route.parameters[parameter.name] = schema?.format === 'uuid' ? 'uuid' : 'string';
         }
       }
-      const { sensitiveHeaders } = headerMetadata(document, requestHeaders);
-      if (sensitiveHeaders) route.sensitiveHeaders = sensitiveHeaders;
+      if (versioned) checkTemplate(route, templates);
       const issues: string[] = [];
       for (const [status, value] of Object.entries(operation.responses ?? {})) {
-        const response = resolve<ResponseObject>(document, value);
+        const location = `${id} ${status}`;
+        const response = resolve<ResponseObject>(document, value, location);
+        checkFields(response, ['description', 'headers', 'content'], location);
         const headers = Object.keys(response.headers ?? {});
-        const metadata = headerMetadata(
-          document,
-          Object.entries(response.headers ?? {}).map(([name, entry]) => [name, resolve<HeaderObject>(document, entry)]),
-        );
+        const metadata = headerMetadata(document, response, location, unused);
         const content = Object.values(response.content ?? {});
         route.responses[status] = { content: content.length > 0, headers, ...metadata };
         for (const entry of content) {
-          const location = `${id} ${status}`;
-          const fields = inventory(document, resolve<MediaTypeObject>(document, entry).schema, location);
+          const fields = inventory(
+            document,
+            resolve<MediaTypeObject>(document, entry, location).schema,
+            location,
+            unused,
+          );
           if (fields.page) route.page = true;
           if (
             route.access !== 'backend' &&
             status.startsWith('2') &&
             operation['x-aio-requires'] === 'realtime' &&
-            fields.sensitiveCredential
+            fields.sensitive
           )
             route.access = 'push';
           for (const field of fields.unclassified) issues.push(`${location}: ${field}`);
@@ -116,6 +144,9 @@ export function routeIndex(document: OpenAPI3): { routes: Route[]; unclassified:
       if (versioned) routes.push(route);
     }
   }
-  if (failures.size) throw new Error(`Unclassified address fields in responses:\n${[...failures].join('\n')}`);
-  return { routes, unclassified: [...unclassified].sort() };
+  if (failures.size)
+    throw new Error(
+      `Unclassified address fields in responses. In scripts/lib/addresses.ts use pages for page destinations and nonPages for other addresses:\n${[...failures].join('\n')}`,
+    );
+  return { routes, unclassified: [...unclassified].sort(), unused: [...unused].sort() };
 }

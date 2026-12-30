@@ -152,7 +152,9 @@ pnpm verify
 | `pnpm check:consumer`                        | Packs the package, installs it into a fresh project, type-checks a consumer under several TypeScript versions and module resolutions, and runs a request through the installed client.                                                                                                 |
 | `pnpm check:publishable`                     | Refuses a publish of a final version whose pin names no final aio release, and any publish whose document or generated types are stale, or whose built files carry vocabulary the client must not.                                                                                     |
 
-`src/generated/` is never edited by hand. To follow a new aio document, repin and regenerate. The internal index covers `/api/v1` and its descendants. Generation rejects unclassified address fields reachable in public or member responses and reports those confined to other operations, inputs or webhooks. Review each field in its schema or error response before assigning it a role. Neither package exports the index.
+`src/generated/` is never edited by hand. To follow a new aio document, repin and regenerate. The internal index covers `/api/v1` and its descendants. Generation rejects unclassified address fields reachable in public or member responses and reports those confined to other operations, inputs or webhooks. Classify each address in `scripts/lib/addresses.ts` under `pages` for page destinations or `nonPages` for other addresses. Remove classifications that the document no longer uses. Neither package exports the index.
+
+The generator checks [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) path templates against their declared parameters and rejects ambiguous routes and unsupported fields. Review new schema keywords before allowing them so that nested addresses and sensitive properties stay visible. Any sensitive property in a successful realtime response excludes that operation from forwarding.
 
 ## Release
 
