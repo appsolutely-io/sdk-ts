@@ -1,10 +1,11 @@
-// Decides what a release run does and writes it to $GITHUB_OUTPUT as mode=release|publish-recorded;
+// Writes the release mode and npm dist-tag to $GITHUB_OUTPUT;
 // refuses, exiting non-zero with the reason, otherwise. --aio is a checkout of aio with its history.
 //   pnpm release:decide --aio .aio --aio-tag v0.7.0 --version 0.2.0
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { decideRelease, parsePublishedVersions } from './lib/release.ts';
+import { readPublished } from './lib/registry.ts';
+import { decideRelease } from './lib/release.ts';
 import { readManifest, readPin } from './lib/spec.ts';
 
 const { values } = parseArgs({
@@ -14,27 +15,10 @@ const aio = values.aio;
 const aioTag = values['aio-tag'];
 const version = values.version;
 if (aio === undefined || aioTag === undefined || version === undefined) {
-  throw new Error('Usage: pnpm release:decide --aio <aio checkout> --aio-tag vX.Y.Z --version X.Y.Z');
+  throw new Error('Usage: pnpm release:decide --aio <aio checkout> --aio-tag vX.Y.Z --version X.Y.Z[-prerelease]');
 }
 
 const manifest = readManifest();
-
-function publishedVersions(): string[] {
-  try {
-    return parsePublishedVersions(
-      execFileSync('npm', ['view', manifest.name, 'versions', '--json'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }),
-    );
-  } catch (error) {
-    // A package npm has never seen answers E404; any other failure must not read as "nothing published".
-    if (String((error as { stderr?: unknown }).stderr).includes('E404')) {
-      return [];
-    }
-    throw error;
-  }
-}
 
 function tagContains(checkout: string, commit: string): boolean {
   try {
@@ -48,13 +32,15 @@ function tagContains(checkout: string, commit: string): boolean {
   }
 }
 
+const [main, alias] = await readPublished();
 const decision = decideRelease({
   aioTag,
   version,
   manifestVersion: manifest.version,
   pinTag: readPin().tag,
   headTags: execFileSync('git', ['tag', '--points-at', 'HEAD'], { encoding: 'utf8' }).split('\n').filter(Boolean),
-  published: publishedVersions(),
+  published: [...main.versions.keys()],
+  aliasPublished: [...alias.versions.keys()],
   aioTagContainsPin: tagContains(aio, readPin().commit),
   versionTagged: execFileSync('git', ['tag', '--list', `v${version}`], { encoding: 'utf8' }).trim() !== '',
 });
@@ -65,5 +51,5 @@ if (decision.mode === 'refuse') {
 }
 console.log(`Release mode: ${decision.mode}.`);
 if (process.env['GITHUB_OUTPUT'] !== undefined) {
-  appendFileSync(process.env['GITHUB_OUTPUT'], `mode=${decision.mode}\n`);
+  appendFileSync(process.env['GITHUB_OUTPUT'], `mode=${decision.mode}\ndist_tag=${decision.distTag}\n`);
 }

@@ -9,8 +9,13 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Release workflow now publishes both packages under `next` for pre-releases and `latest` for final versions. It checks numeric pre-release ordering even when retrying a recorded version.
 - Generate the complete Site API surface at aio commit `efbdc4df4`, including announcements, account deletion, member inbox and changes, message preferences, realtime transport metadata, order payment-method switching, backend member-message delivery and address reference data. The pin remains untagged (`tag: null`); package versions are unchanged.
 - Opt-in conditional reads through documented `If-None-Match` headers. `GET` and `request('get', ...)` return a bodyless 304 with the original Response and neither data nor error; callers retain their saved representation and inspect the status.
+
+### Fixed
+
+- Release retries can finish a partially published pair on `next` or `latest`. Use **Re-run failed jobs** or dispatch the same inputs at the recorded commit. A new dispatch refuses a complete pair or an unrecorded publication; choose a new version if the default branch has moved. Before publishing, the job checks both names again and skips only tarballs matching npm integrity. A lookup failure, different content or a newer version visible in registry metadata stops publication. After a higher pre-release, ship fixes in the next pre-release or its final version.
 
 ### Compatibility
 

@@ -1,21 +1,55 @@
 import { RELEASE_TAG } from './spec.ts';
 
-const PACKAGE_VERSION = /^\d+\.\d+\.\d+$/;
+const PACKAGE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
-function parts(version: string): number[] {
-  return version.replace(/^v/, '').split('.').map(Number);
+const NUMERIC = /^\d+$/;
+
+type DistTag = 'next' | 'latest';
+
+export const RETRY_ADVICE = 'Use Re-run failed jobs on the original run or, if that cannot work, choose a new version';
+
+/** Build metadata cannot distinguish two versions on npm. */
+export function packageDistTag(version: string): DistTag | null {
+  const match = PACKAGE_VERSION.exec(version);
+  if (!match) {
+    return null;
+  }
+  const prerelease = match[4];
+  if (prerelease === undefined) {
+    return 'latest';
+  }
+  return prerelease.split('.').some((id) => /^0\d+$/.test(id)) ? null : 'next';
 }
 
-/** Negative, zero or positive as `a` is older than, equal to or newer than `b`; both are final `[v]X.Y.Z`. */
+function parts(version: string): string[] {
+  // Only the first hyphen separates the core; others belong to the identifier.
+  return version.replace(/^v/, '').replace('-', '.').split('.');
+}
+
+/** SemVer precedence for canonical package versions and final upstream tags. */
 export function compareVersions(a: string, b: string): number {
-  const [left, right] = [parts(a), parts(b)];
-  for (let index = 0; index < 3; index++) {
-    const difference = (left[index] ?? 0) - (right[index] ?? 0);
-    if (difference !== 0) {
-      return difference;
+  const left = parts(a);
+  const right = parts(b);
+  for (const [index, x] of left.entries()) {
+    const y = right[index];
+    if (y === undefined) {
+      break;
     }
+    if (x === y) {
+      continue;
+    }
+    const xNumeric = NUMERIC.test(x);
+    const yNumeric = NUMERIC.test(y);
+    if (xNumeric !== yNumeric) {
+      return xNumeric ? -1 : 1;
+    }
+    if (xNumeric && x.length !== y.length) {
+      return x.length - y.length;
+    }
+    return x < y ? -1 : 1;
   }
-  return 0;
+  // A final outranks its pre-releases; otherwise the longer equal-prefix sequence wins.
+  return left.length === 3 || right.length === 3 ? right.length - left.length : left.length - right.length;
 }
 
 /** The newest final release tag among the given tags, or null when there is none. */
@@ -39,15 +73,16 @@ export interface ReleaseState {
   pinTag: string | null;
   /** This repository's tags pointing at the commit the run started from. */
   headTags: string[];
-  /** Every version of the package npm already has. */
   published: string[];
+  aliasPublished: string[];
   /** Whether the commit the pin names is in the history of `aioTag`, so the release loses nothing the pin had. */
   aioTagContainsPin: boolean;
   /** Whether this repository already has the tag `v<version>`, anywhere. */
   versionTagged: boolean;
 }
 
-export type ReleaseDecision = { mode: 'release' } | { mode: 'publish-recorded' } | { mode: 'refuse'; reason: string };
+export type ReleaseDecision =
+  { mode: 'release' | 'publish-recorded'; distTag: DistTag } | { mode: 'refuse'; reason: string };
 
 /**
  * What a release run does: generate, record and publish a new version; publish a version an
@@ -59,34 +94,33 @@ export function decideRelease(state: ReleaseState): ReleaseDecision {
   if (!RELEASE_TAG.test(state.aioTag)) {
     return refuse(`${state.aioTag} is not a final aio release tag (vX.Y.Z)`);
   }
-  if (!PACKAGE_VERSION.test(state.version)) {
-    return refuse(`${state.version} is not a final package version (X.Y.Z)`);
+  const distTag = packageDistTag(state.version);
+  if (distTag === null) {
+    return refuse(`${state.version} is not a package version (X.Y.Z or X.Y.Z-prerelease)`);
   }
-  if (state.published.includes(state.version)) {
+  const recorded = state.manifestVersion === state.version && state.headTags.includes(`v${state.version}`);
+  const newer = newerPublication(state.version, [...state.published, ...state.aliasPublished]);
+  if (newer) return refuse(newer);
+  const main = state.published.includes(state.version);
+  const alias = state.aliasPublished.includes(state.version);
+  const complete = main && alias;
+  if (!recorded && state.versionTagged && !complete) {
+    return refuse(
+      `v${state.version} is already tagged at another commit. ${RETRY_ADVICE}. ` +
+        'You can also dispatch again with the same inputs if the recorded commit is still at the tip of the default branch and at least one package is missing',
+    );
+  }
+  if (complete || (!recorded && (main || alias))) {
     return refuse(`version ${state.version} is already on npm`);
   }
-
-  const recorded = state.manifestVersion === state.version && state.headTags.includes(`v${state.version}`);
   if (recorded) {
     return state.pinTag === state.aioTag
-      ? { mode: 'publish-recorded' }
+      ? { mode: 'publish-recorded', distTag }
       : refuse(`v${state.version} was recorded from aio ${String(state.pinTag)}, not ${state.aioTag}`);
   }
 
-  if (state.versionTagged) {
-    return refuse(
-      `v${state.version} is already tagged at another commit; publish it from that commit or choose a new version`,
-    );
-  }
   if (compareVersions(state.version, state.manifestVersion) < 0) {
     return refuse(`${state.version} is older than the recorded ${state.manifestVersion}`);
-  }
-  const newestPublished = state.published
-    .filter((version) => PACKAGE_VERSION.test(version))
-    .sort(compareVersions)
-    .at(-1);
-  if (newestPublished !== undefined && compareVersions(state.version, newestPublished) <= 0) {
-    return refuse(`${state.version} is not newer than the published ${newestPublished}`);
   }
   // The pinned tag itself is allowed, so a fix to the client alone can ship without a new aio release.
   if (state.pinTag !== null && compareVersions(state.aioTag, state.pinTag) < 0) {
@@ -95,13 +129,15 @@ export function decideRelease(state: ReleaseState): ReleaseDecision {
   if (!state.aioTagContainsPin) {
     return refuse(`aio ${state.aioTag} does not contain the pinned commit, so its document may lack what the pin has`);
   }
-  return { mode: 'release' };
+  return { mode: 'release', distTag };
 }
 
-/** The versions `npm view <name> versions --json` printed: a string for one version, a list for several. */
-export function parsePublishedVersions(output: string): string[] {
-  const versions: unknown = JSON.parse(output);
-  return Array.isArray(versions) ? versions.map(String) : [String(versions)];
+export function newerPublication(version: string, published: string[]): string | null {
+  let highest = version;
+  for (const candidate of published) {
+    if (compareVersions(candidate, highest) > 0) highest = candidate;
+  }
+  return highest === version ? null : `${version} is not newer than the published ${highest}. Choose a higher version`;
 }
 
 export interface WatchVerdict {

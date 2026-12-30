@@ -1,9 +1,4 @@
-# Run by hand after each aio release, naming its tag, or again with the pinned tag to ship a fix to
-# the client alone. It repoints the pin at exactly that tag, proves the document and regenerates,
-# runs every check including the contract test against an install serving at least that document,
-# records the release as a commit and tag on the default branch, and then publishes it. A run whose
-# recording reached the default branch but whose publish failed is dispatched again with the same
-# inputs from it, and publishes the recorded commit.
+# See README.md under Release for inputs, checks and how to retry a partial publication.
 name: Release
 
 on:
@@ -13,7 +8,7 @@ on:
         description: The aio release tag to generate from, e.g. v0.7.0
         required: true
       version:
-        description: The package version to publish, e.g. 0.2.0
+        description: Package version, e.g. 0.2.0-next.0 (next) or 0.2.0 (latest)
         required: true
 
 permissions:
@@ -30,6 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      dist_tag: ${{ steps.decide.outputs.dist_tag }}
     env:
       AIO_TAG: ${{ inputs.aio_tag }}
       VERSION: ${{ inputs.version }}
@@ -95,12 +92,16 @@ jobs:
           APPSOLUTELY_CONTRACT_BASE_URL: ${{ secrets.APPSOLUTELY_CONTRACT_BASE_URL }}
           APPSOLUTELY_CONTRACT_TOKEN: ${{ secrets.APPSOLUTELY_CONTRACT_TOKEN }}
       # Packing builds dist/, so the check below reads exactly the files the tarball carries.
-      - run: pnpm pack --pack-destination .release && pnpm check:publishable --aio-tag "$AIO_TAG"
-      - run: mkdir -p .release/alias && node scripts/check-alias.ts && (cd packages/asly-sdk && npm pack --ignore-scripts --pack-destination ../../.release/alias)
+      - run: pnpm pack --pack-destination release-packages && pnpm check:publishable --aio-tag "$AIO_TAG"
+      - run: mkdir -p release-packages/alias && node scripts/check-alias.ts && (cd packages/asly-sdk && npm pack --ignore-scripts --pack-destination ../../release-packages/alias)
+      - id: stage
+        run: |
+          cp package.json release-packages/
+          cp packages/asly-sdk/package.json release-packages/alias/
       - uses: actions/upload-artifact@v6
         with:
           name: package
-          path: .release/
+          path: release-packages/
           if-no-files-found: error
 
       - if: steps.decide.outputs.mode == 'release'
@@ -124,6 +125,10 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -131,14 +136,16 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           name: package
-          path: .release
-      # Exactly one tarball each, the main package first and then the alias that pins it; --tag latest
-      # overrides publishConfig's next.
-      - run: |
-          for directory in .release .release/alias; do
-            set -- "$directory"/*.tgz
-            if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then echo "Expected one tarball in $directory, found $#." >&2; exit 1; fi
-            npm publish "$1" --provenance --access public --tag latest --ignore-scripts
-          done
+          path: release-packages
+      # Keep executable code separate from files produced by the job that installed dependencies.
+      - shell: bash
+        run: |
+          mkdir -p publisher/packages/asly-sdk
+          git archive "$GITHUB_SHA" scripts/publish.ts scripts/lib/{registry,release,alias,spec}.ts | tar -x -C publisher
+          cp release-packages/package.json publisher/
+          cp release-packages/alias/package.json publisher/packages/asly-sdk/
+      - run: node publisher/scripts/publish.ts
         env:
+          VERSION: ${{ inputs.version }}
+          DIST_TAG: ${{ needs.release.outputs.dist_tag }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

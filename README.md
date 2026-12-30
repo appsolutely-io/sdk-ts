@@ -156,7 +156,17 @@ pnpm verify
 
 ## Release
 
-Final releases are cut by the **Release** workflow and published under the `latest` dist-tag. A pre-release such as `0.1.0-next.0` is published by hand from a checkout with `npm publish`, which `publishConfig` sends to the `next` dist-tag with public access; `prepublishOnly` builds and runs `pnpm check:publishable` first. The **Release** workflow is run by hand from the repository's default branch after an aio release with that release's tag and the package version to publish; naming the tag already pinned ships a fix to the client alone. It refuses to run while the repository is private, since npm signs provenance only for a package published from a public repository, and it refuses a tag older than the pin or not containing the pinned commit, and a version npm already has or that does not move forward. It repoints the pin at exactly that tag, validates the document and regenerates, runs every check including the contract test, commits and tags the release on that branch, and then publishes the tarball it checked to npm with provenance, from a separate job that installs and runs no dependency. The contract test checks the install serves every operation the pinned document describes, so point it at an install running that aio release or a newer one. If publishing fails after the release was recorded, dispatching the workflow again with the same inputs publishes the recorded commit.
+Run **Release** from the default branch with a final aio tag (`v0.7.0`, for example) and a package version. Reuse the pinned tag to ship a client-only fix. Both packages use `next` for a pre-release such as `0.2.0-next.0` and `latest` for a final version such as `0.2.0`. The workflow accepts [SemVer](https://semver.org/spec/v2.0.0.html) without a `v` prefix or build metadata: npm does not distinguish builds of the same version. Numeric identifiers sort numerically, so `next.10` follows `next.9` and both precede the corresponding final version.
+
+The workflow requires a public repository for npm provenance and an aio tag that is no older than the pin and contains its commit. A new version must be at least the manifest version and strictly newer than every version published under either package name. Once `0.2.0-next.0` is out, a fix ships in the next pre-release or the final `0.2.0`, not in `0.1.1`.
+
+The workflow pins that aio tag, validates the document, regenerates the client, runs the checks, then commits and tags the release on the default branch. Point the contract test at an install serving every operation in the pinned document. A separate job checks out the same revision to run the tested publisher without installing dependencies. Only the checked tarballs and their manifests come from the first job. The publisher uses provenance and publishes the main package first.
+
+If publication fails, use **Re-run failed jobs** to retry the checked artifacts. You can also dispatch with the same inputs while the recorded commit is still at the tip of the default branch and at least one package is missing. A fresh dispatch refuses a version already published under both names or published without a matching recording. If the branch has moved, choose a new version for a new dispatch.
+
+Release runs are serialized. Immediately before publishing, even on a job retry, the job checks both packages again against [npm registry metadata](https://github.com/npm/registry/blob/master/docs/responses/package-metadata.md). Once a newer version is visible in registry metadata under either name, the job refuses the older version to avoid moving `next` or `latest` backwards. The job skips an existing version only if its SHA-512 integrity matches the checked tarball. A mismatch or a failed lookup stops both writes; only a missing version or a package not found on npm counts as absent.
+
+Before the first release, verify that a lookup for an unpublished package returns HTTP 404 with `{"error":"Not found"}`; after publication, check where `latest` points for both packages.
 
 The **Watch aio releases** workflow runs daily and fails when aio has a release the pin is behind, naming the tag to release from: for a pin at a release, any newer release; for a pin at an untagged commit, a release that contains it.
 
@@ -165,7 +175,7 @@ The workflows need these repository secrets:
 | Secret                          | Used for                                                                                          |
 | ------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `AIO_READ_TOKEN`                | Reading aio's tags and checking out its release (a token with read access to the aio repository). |
-| `NPM_TOKEN`                     | Publishing `@appsolutely-io/sdk`.                                                                 |
+| `NPM_TOKEN`                     | Publishing both `@appsolutely-io/sdk` and `@asly/sdk`.                                            |
 | `APPSOLUTELY_CONTRACT_BASE_URL` | The address of an install running the aio release being published, or a newer one.                |
 | `APPSOLUTELY_CONTRACT_TOKEN`    | A member's access token on that install with `me:read` and `me:write`.                            |
 
