@@ -19,6 +19,12 @@ mkdirSync(join(root, 'alias'));
 writeFileSync(files[0], main);
 writeFileSync(files[1], alias);
 
+function registryPackage(url: string): string {
+  if (url === 'https://registry.npmjs.org/@appsolutely-io%2fsdk') return main;
+  assert.equal(url, 'https://registry.npmjs.org/@asly%2fsdk');
+  return alias;
+}
+
 const states = ['absent', 'same', 'different', 'error'] as const;
 type State = (typeof states)[number];
 
@@ -49,9 +55,8 @@ for (const [version, tag] of [
             assert.equal(options.redirect, 'error');
             assert.equal(options.cache, 'no-store');
             assert.ok(options.signal instanceof AbortSignal);
-            const name = decodeURIComponent(new URL(url).pathname.slice(1));
+            const name = registryPackage(url);
             seen.push(name);
-            assert.ok(name === main || name === alias);
             return name === main
               ? metadata(name, version, first, newer === 'main')
               : metadata(name, version, second, newer === 'alias');
@@ -126,7 +131,7 @@ test('a failed alias write resumes from fresh metadata without repeating the mai
   const version = '0.2.0';
   const calls: string[] = [];
   const request = async (url: string): Promise<Response> => {
-    const name = decodeURIComponent(new URL(url).pathname.slice(1));
+    const name = registryPackage(url);
     if (name === main && calls.length > 0) return metadata(main, version, 'same', false);
     return Response.json({ name, versions: { '0.1.0': { name, version: '0.1.0' } } });
   };
@@ -154,9 +159,7 @@ test('registry metadata distinguishes invalid shapes from an absent or unverifie
   ] as const) {
     await assert.rejects(
       readPublished(async (url) =>
-        decodeURIComponent(new URL(url).pathname.slice(1)) === main
-          ? Response.json(body)
-          : metadata(alias, version, 'absent', false),
+        registryPackage(url) === main ? Response.json(body) : metadata(alias, version, 'absent', false),
       ),
       error,
     );
@@ -169,7 +172,7 @@ test('registry metadata distinguishes invalid shapes from an absent or unverifie
   const packages = await readPublished(async (url, options) => {
     assert.ok(options.signal);
     signals.push(options.signal);
-    const name = decodeURIComponent(new URL(url).pathname.slice(1));
+    const name = registryPackage(url);
     const entry = { name, version, dist: { integrity: 42 } };
     return Response.json({ name, versions: { [version]: entry } });
   });
@@ -196,9 +199,7 @@ test('uncertain registry answers never authorize a write', async () => {
   ]) {
     const calls: string[][] = [];
     const request = async (url: string) =>
-      decodeURIComponent(new URL(url).pathname.slice(1)) === main
-        ? response
-        : metadata(alias, version, 'absent', false);
+      registryPackage(url) === main ? response : metadata(alias, version, 'absent', false);
     await assert.rejects(publishChecked(root, version, 'latest', request, (args) => calls.push(args)));
     assert.deepEqual(calls, []);
   }
