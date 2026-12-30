@@ -45,7 +45,10 @@ for (const [version, tag] of [
         test(`publish ${tag}: main=${first}, alias=${second}, newer=${newer}`, async () => {
           const calls: string[][] = [];
           const seen: string[] = [];
-          const request = async (url: string): Promise<Response> => {
+          const request = async (url: string, options: RequestInit): Promise<Response> => {
+            assert.equal(options.redirect, 'error');
+            assert.equal(options.cache, 'no-store');
+            assert.ok(options.signal instanceof AbortSignal);
             const name = decodeURIComponent(new URL(url).pathname.slice(1));
             seen.push(name);
             assert.ok(name === main || name === alias);
@@ -84,7 +87,7 @@ for (const [version, tag] of [
           } else if (newer !== 'neither') {
             await assert.rejects(attempt, /0\.3\.0-alpha/);
           } else if (first === 'different' || second === 'different') {
-            await assert.rejects(attempt, /integrity/i);
+            await assert.rejects(attempt, /integrity.*Re-run failed jobs.*original run.*new version/);
           } else {
             await attempt;
             assert.deepEqual(seen.sort(), [main, alias].sort());
@@ -136,7 +139,12 @@ test('uncertain registry answers never authorize a write', async () => {
     Response.json({ error: 'Unauthorized' }, { status: 401 }),
     Response.json({ error: 'Not found' }),
     Response.json({ error: 'Unexpected response' }, { status: 404 }),
-    Response.json({ name: main, versions: { invalid: {} } }),
+    Response.json(null),
+    Response.json({ name: main, versions: { invalid: { name: main, version: 'invalid' } } }),
+    Response.json({ name: main, versions: { '0.1.0': null } }),
+    Response.json({ name: main, versions: { '0.1.0': { name: main, version: '0.1.1' } } }),
+    Response.json({ name: main, versions: { '0.1.0': { name: alias, version: '0.1.0' } } }),
+    Response.json({ name: main, versions: null }),
     Response.json({ name: main, versions: [] }),
     Response.json({ name: alias, versions: {} }),
     Response.json({ name: main, versions: { [version]: { name: main, version } } }),
@@ -158,6 +166,7 @@ test('the publish job refuses a missing or mismatched tag and a missing or extra
     const calls: string[][] = [];
     const attempt = (cwd: string, tag: string) =>
       publishChecked(cwd, '0.2.0', tag, request, (args) => calls.push(args));
+    writeFileSync(join(root, 'package.json'), '{}');
     for (const tag of ['', 'next', 'other']) await assert.rejects(attempt(root, tag), /dist-tag/);
     writeFileSync(join(directory, 'main.tgz'), main);
     mkdirSync(join(directory, 'alias'));

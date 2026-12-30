@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -71,7 +71,7 @@ test('a version already tagged at another commit is refused, not regenerated', (
 
   const result = decideRelease(movedOn);
   assert.equal(result.mode, 'refuse');
-  assert.match(result.reason, /already tagged at another commit; choose a new version/);
+  assert.match(result.reason, /already tagged at another commit.*Re-run failed jobs.*original run.*new version/);
 });
 
 test('an aio tag older than the pin is refused', () => {
@@ -176,6 +176,7 @@ test('a recorded pre-release retries on next only for the same pin and before ne
   assert.deepEqual(decideRelease(recorded), { mode: 'publish-recorded', distTag: 'next' });
   assert.equal(decideRelease({ ...recorded, pinTag: 'v0.6.0' }).mode, 'refuse');
   assert.equal(decideRelease({ ...recorded, headTags: [] }).mode, 'refuse');
+  assert.equal(decideRelease({ ...recorded, manifestVersion: '0.1.0' }).mode, 'refuse');
   assert.equal(decideRelease({ ...recorded, published: [version], aliasPublished: [version] }).mode, 'refuse');
   assert.equal(decideRelease({ ...recorded, published: ['0.2.0-next.1'] }).mode, 'refuse');
 });
@@ -197,6 +198,12 @@ test('the decision CLI writes the mode and dist-tag without a registry or checko
       mode: 0o755,
     });
     const older = ['scripts/release-decide.ts', '--aio', '.', '--aio-tag', spec.tag, '--version', '0.1.9'];
+    for (const index of [1, 3, 5]) {
+      const incomplete = older.filter((_, i) => i !== index && i !== index + 1);
+      const result = spawnSync(process.execPath, incomplete, { cwd, env: { PATH: cwd }, encoding: 'utf8' });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /Usage: pnpm release:decide/);
+    }
     const refusal = spawnSync(process.execPath, older, { cwd, env: { PATH: cwd }, encoding: 'utf8' });
     assert.equal(refusal.status, 1);
     assert.match(refusal.stderr, /published 0.2.0-next.0/);
@@ -207,6 +214,10 @@ test('the decision CLI writes the mode and dist-tag without a registry or checko
     ] as const) {
       const output = join(cwd, version);
       const args = ['scripts/release-decide.ts', '--aio', '.', '--aio-tag', spec.tag, '--version', version];
+      if (mode === 'publish-recorded') {
+        const local = execFileSync(process.execPath, args, { cwd, env: { PATH: cwd }, encoding: 'utf8' });
+        assert.match(local, /Release mode: publish-recorded/);
+      }
       execFileSync(process.execPath, args, { cwd, env: { PATH: cwd, GITHUB_OUTPUT: output } });
       assert.equal(readFileSync(output, 'utf8'), `mode=${mode}\ndist_tag=${tag}\n`);
     }
@@ -215,34 +226,147 @@ test('the decision CLI writes the mode and dist-tag without a registry or checko
   }
 });
 
-test('the serialized publish job uses the checked helper and the selected dist-tag without installing dependencies', () => {
-  type Step = { id?: string; run?: string; uses?: string; env?: { DIST_TAG: string; VERSION: string } };
-  const workflow = parse(readFileSync('.github/workflows/release.yml', 'utf8')) as {
-    concurrency: { group: string; 'cancel-in-progress': boolean };
-    jobs: {
-      release: { outputs: { dist_tag: string }; steps: Step[] };
-      publish: { needs: string; steps: Step[] };
-    };
+interface Step {
+  id?: string;
+  run?: string;
+  uses?: string;
+  with?: { name: string; path: string; 'include-hidden-files'?: boolean; 'if-no-files-found'?: string };
+  env?: Record<string, string>;
+}
+
+const workflow = parse(readFileSync('.github/workflows/release.yml', 'utf8')) as {
+  concurrency: { group: string; 'cancel-in-progress': boolean };
+  jobs: {
+    release: { outputs: { dist_tag: string }; steps: Step[] };
+    publish: { needs: string; 'runs-on': string; permissions: Record<string, string>; steps: Step[] };
   };
+};
+const { release, publish } = workflow.jobs;
+const upload = release.steps.find((step) => step.uses?.startsWith('actions/upload-artifact'))?.with;
+
+test('release artifacts are visible to the uploader and required before recording', () => {
+  assert.ok(upload);
+  const index = release.steps.findIndex((step) => step.with === upload);
+  assert.ok(index > release.steps.findIndex((step) => step.id === 'stage'));
+  assert.ok(index < release.steps.findIndex((step) => step.run?.includes('git push --atomic')));
+  assert.equal(upload['if-no-files-found'], 'error');
+  assert.ok(upload['include-hidden-files'] || !upload.path.split('/').some((part) => part.startsWith('.')));
+  const directory = upload.path.replace(/\/$/, '');
+  assert.ok(release.steps.some(({ run }) => run?.includes(`pnpm pack --pack-destination ${directory} &&`)));
+  assert.ok(
+    release.steps.some(({ run }) =>
+      run?.includes(`npm pack --ignore-scripts --pack-destination ../../${directory}/alias)`),
+    ),
+  );
+});
+
+test('the serialized publish job uses the checked helper and the selected dist-tag without installing dependencies', () => {
   assert.deepEqual(workflow.concurrency, { group: 'release', 'cancel-in-progress': false });
-  const { release, publish } = workflow.jobs;
   assert.match(release.steps.find((step) => step.id === 'decide')?.run ?? '', /pnpm release:decide/);
   assert.equal(release.outputs.dist_tag, '${{ steps.decide.outputs.dist_tag }}');
   assert.equal(publish.needs, 'release');
-  const upload = release.steps.findIndex((step) => step.uses?.startsWith('actions/upload-artifact'));
-  assert.ok(upload > 0);
-  const prepare = release.steps
-    .slice(0, upload)
-    .map((step) => step.run)
-    .join('\n');
-  assert.match(prepare, /git archive .*scripts\/publish\.ts.*\| tar -x -C \.release/);
-  const commands = publish.steps.filter((step) => step.run);
-  assert.deepEqual(
-    commands.map((step) => step.run),
-    ['node .release/scripts/publish.ts'],
-  );
-  assert.equal(commands[0]?.env?.DIST_TAG, '${{ needs.release.outputs.dist_tag }}');
-  assert.equal(commands[0]?.env?.VERSION, '${{ inputs.version }}');
+  assert.equal(publish['runs-on'], 'ubuntu-latest');
+  assert.deepEqual(publish.permissions, { contents: 'read', 'id-token': 'write' });
+  assert.ok(upload);
+  const [checkout, setup, download, prepare, entry] = publish.steps;
+  assert.equal(publish.steps.length, 5);
+  assert.deepEqual(checkout, {
+    uses: 'actions/checkout@v6',
+    with: { ref: '${{ github.sha }}', 'persist-credentials': false },
+  });
+  assert.deepEqual(setup, {
+    uses: 'actions/setup-node@v6',
+    with: { 'node-version': 24, 'registry-url': 'https://registry.npmjs.org' },
+  });
+  assert.deepEqual(download, {
+    uses: 'actions/download-artifact@v7',
+    with: { name: upload.name, path: 'release-packages' },
+  });
+  assert.ok(prepare && prepare.run?.includes('git archive "$GITHUB_SHA"'));
+  assert.deepEqual(Object.keys(prepare), ['run']);
+  assert.deepEqual(entry, {
+    run: 'node publisher/scripts/publish.ts',
+    env: {
+      VERSION: '${{ inputs.version }}',
+      DIST_TAG: '${{ needs.release.outputs.dist_tag }}',
+      NODE_AUTH_TOKEN: '${{ secrets.NPM_TOKEN }}',
+    },
+  });
+});
+
+test('the workflow prepares and runs the publisher from git with only checked packages and no dependencies', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'sdk-publish-'));
+  try {
+    const build = join(cwd, 'build');
+    const env = { HOME: cwd, PATH: '/usr/bin:/bin' };
+    const git = (...args: string[]): string => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+    git('init', '-q');
+    cpSync('scripts', join(cwd, 'scripts'), { recursive: true });
+    git('add', 'scripts');
+    const tree = git('write-tree');
+    rmSync(join(cwd, 'scripts'), { recursive: true });
+    const stage = release.steps.find((step) => step.id === 'stage')?.run;
+    const [, , download, prepare, entry] = publish.steps;
+    assert.ok(stage && upload && download?.with && prepare?.run && entry?.run);
+    const version = '1.2.3-next.4';
+    const manifests = ['package.json', 'packages/asly-sdk/package.json'];
+    const source = join(build, upload.path);
+    mkdirSync(join(source, 'alias'), { recursive: true });
+    writeFileSync(join(source, 'main.tgz'), 'main');
+    writeFileSync(join(source, 'alias/alias.tgz'), 'alias');
+    mkdirSync(join(build, 'packages/asly-sdk'), { recursive: true });
+    const destination = download.with.path;
+    const artifact = join(cwd, destination);
+    const [command, ...args] = entry.run.split(' ');
+    assert.equal(command, 'node');
+    const log = join(cwd, 'writes');
+    writeFileSync(join(cwd, 'npm'), '#!/bin/sh\necho "$@" >> writes\n', { mode: 0o755 });
+    writeFileSync(
+      join(cwd, 'registry.mjs'),
+      `globalThis.fetch = async () => Response.json({ error: 'Not found' }, { status: 404 });`,
+    );
+    for (const mismatch of [undefined, ...manifests]) {
+      for (const file of manifests) {
+        const manifest: Record<string, unknown> = JSON.parse(readFileSync(file, 'utf8'));
+        writeFileSync(
+          join(build, file),
+          JSON.stringify({ ...manifest, version: file === mismatch ? '1.2.2' : version }),
+        );
+      }
+      execFileSync('bash', ['-eo', 'pipefail', '-c', stage], { cwd: build, env });
+      assert.deepEqual(readdirSync(source, { recursive: true }).sort(), [
+        'alias',
+        'alias/alias.tgz',
+        'alias/package.json',
+        'main.tgz',
+        'package.json',
+      ]);
+      cpSync(source, artifact, { recursive: true });
+      execFileSync('bash', ['-eo', 'pipefail', '-c', prepare.run], { cwd, env: { ...env, GITHUB_SHA: tree } });
+      writeFileSync(log, '');
+      const result = spawnSync(process.execPath, ['--import', './registry.mjs', ...args], {
+        cwd,
+        encoding: 'utf8',
+        env: { PATH: cwd, VERSION: version, DIST_TAG: 'next' },
+      });
+      const writes = readFileSync(log, 'utf8');
+      if (mismatch) {
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /do not match the requested version/);
+        assert.equal(writes, '');
+      } else {
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(
+          writes,
+          ['main.tgz', 'alias/alias.tgz']
+            .map((file) => `publish ${destination}/${file} --provenance --access public --tag next --ignore-scripts\n`)
+            .join(''),
+        );
+      }
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test('a recorded version whose pin names a different aio release is refused rather than published', () => {
