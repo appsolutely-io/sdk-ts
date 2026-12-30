@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { readAliasManifest } from '../scripts/lib/alias.ts';
+import { readPublished } from '../scripts/lib/registry.ts';
+import { decideRelease } from '../scripts/lib/release.ts';
+import { readManifest } from '../scripts/lib/spec.ts';
+import { publishChecked } from '../scripts/publish.ts';
+
+const root = mkdtempSync(join(tmpdir(), 'checked-packages-'));
+after(() => rmSync(root, { recursive: true, force: true }));
+const main = readManifest().name;
+const alias = String(readAliasManifest().name);
+const files = [join(root, 'main.tgz'), join(root, 'alias', 'alias.tgz')] as const;
+mkdirSync(join(root, 'alias'));
+writeFileSync(files[0], main);
+writeFileSync(files[1], alias);
+
+const states = ['absent', 'same', 'different', 'error'] as const;
+type State = (typeof states)[number];
+
+function metadata(name: string, version: string, state: State, newer: boolean): Response {
+  if (state === 'error') return Response.json({ error: 'E404 in diagnostic text' }, { status: 503 });
+  if (state === 'absent' && !newer) return Response.json({ error: 'Not found' }, { status: 404 });
+  const versions: Record<string, unknown> = {};
+  if (newer) versions['0.3.0-alpha'] = { name, version: '0.3.0-alpha' };
+  if (state !== 'absent') {
+    const bytes = state === 'same' ? name : 'different';
+    const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+    versions[version] = { name, version, dist: { integrity } };
+  }
+  return Response.json({ name, versions });
+}
+
+for (const [version, tag] of [
+  ['0.2.0-next.0', 'next'],
+  ['0.2.0', 'latest'],
+] as const) {
+  for (const first of states) {
+    for (const second of states) {
+      for (const newer of ['neither', 'main', 'alias']) {
+        test(`publish ${tag}: main=${first}, alias=${second}, newer=${newer}`, async () => {
+          const calls: string[][] = [];
+          const seen: string[] = [];
+          const request = async (url: string): Promise<Response> => {
+            const name = decodeURIComponent(new URL(url).pathname.slice(1));
+            seen.push(name);
+            assert.ok(name === main || name === alias);
+            return name === main
+              ? metadata(name, version, first, newer === 'main')
+              : metadata(name, version, second, newer === 'alias');
+          };
+          if (first === 'error' || second === 'error') {
+            await assert.rejects(readPublished(request), /503/);
+          } else {
+            const [primary, secondary] = await readPublished(request);
+            for (const recorded of [false, true]) {
+              const decision = decideRelease({
+                version,
+                manifestVersion: version,
+                aioTag: 'v0.7.0',
+                pinTag: 'v0.7.0',
+                headTags: recorded ? [`v${version}`] : [],
+                versionTagged: recorded,
+                aioTagContainsPin: true,
+                published: [...primary.versions.keys()],
+                aliasPublished: [...secondary.versions.keys()],
+              });
+              const count = Number(first !== 'absent') + Number(second !== 'absent');
+              if (newer !== 'neither' || count > Number(recorded)) {
+                assert.equal(decision.mode, 'refuse');
+              } else {
+                assert.deepEqual(decision, { mode: recorded ? 'publish-recorded' : 'release', distTag: tag });
+              }
+            }
+          }
+          seen.length = 0;
+          const attempt = publishChecked(root, version, tag, request, (args) => calls.push(args));
+          if (first === 'error' || second === 'error') {
+            await assert.rejects(attempt, /503/);
+          } else if (newer !== 'neither') {
+            await assert.rejects(attempt, /0\.3\.0-alpha/);
+          } else if (first === 'different' || second === 'different') {
+            await assert.rejects(attempt, /integrity/i);
+          } else {
+            await attempt;
+            assert.deepEqual(seen.sort(), [main, alias].sort());
+            const missing = files.filter((_, index) => [first, second][index] === 'absent');
+            assert.deepEqual(
+              calls,
+              missing.map((file) => [
+                'publish',
+                file,
+                '--provenance',
+                '--access',
+                'public',
+                '--tag',
+                tag,
+                '--ignore-scripts',
+              ]),
+            );
+            return;
+          }
+          assert.deepEqual(calls, []);
+        });
+      }
+    }
+  }
+}
+
+test('uncertain registry answers never authorize a write', async () => {
+  const version = '0.2.0';
+  for (const response of [
+    new Response('not JSON'),
+    Response.json({ error: 'Unauthorized' }, { status: 401 }),
+    Response.json({ error: 'Not found' }),
+    Response.json({ name: main, versions: [] }),
+    Response.json({ name: alias, versions: {} }),
+    Response.json({ name: main, versions: { [version]: { name: main, version } } }),
+  ]) {
+    const calls: string[][] = [];
+    const request = async (url: string) =>
+      decodeURIComponent(new URL(url).pathname.slice(1)) === main
+        ? response
+        : metadata(alias, version, 'absent', false);
+    await assert.rejects(publishChecked(root, version, 'latest', request, (args) => calls.push(args)));
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('the publish job refuses a missing or mismatched tag and a missing or extra tarball before either write', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'incomplete-'));
+  try {
+    const request = async () => Response.json({ error: 'Not found' }, { status: 404 });
+    const calls: string[][] = [];
+    const attempt = (cwd: string, tag: string) =>
+      publishChecked(cwd, '0.2.0', tag, request, (args) => calls.push(args));
+    for (const tag of ['', 'next', 'other']) await assert.rejects(attempt(root, tag), /dist-tag/);
+    writeFileSync(join(directory, 'main.tgz'), main);
+    mkdirSync(join(directory, 'alias'));
+    await assert.rejects(attempt(directory, 'latest'), /one tarball/);
+    for (const file of ['a.tgz', 'b.tgz']) writeFileSync(join(directory, 'alias', file), alias);
+    await assert.rejects(attempt(directory, 'latest'), /one tarball/);
+    assert.deepEqual(calls, []);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

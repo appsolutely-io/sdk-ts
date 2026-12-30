@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,6 @@ import {
   compareVersions,
   decideRelease,
   newestRelease,
-  parsePublishedVersions,
   watchVerdict,
   type ReleaseState,
 } from '../scripts/lib/release.ts';
@@ -32,6 +31,7 @@ const state = (overrides: Partial<ReleaseState>): ReleaseState => ({
   pinTag: 'v0.6.0',
   headTags: [],
   published: ['0.1.0'],
+  aliasPublished: ['0.1.0'],
   aioTagContainsPin: true,
   versionTagged: false,
   ...overrides,
@@ -52,20 +52,26 @@ test('a run that recorded its release but did not publish it publishes the recor
   assert.deepEqual(decideRelease(recorded), { mode: 'publish-recorded', distTag: 'latest' });
 });
 
-test('a version npm already has is refused, recorded or not', () => {
+test('a version published under both names is refused, recorded or not', () => {
   const published = ['0.1.0', '0.2.0'];
 
-  assert.equal(decideRelease(state({ published })).mode, 'refuse');
-  assert.equal(
-    decideRelease(state({ manifestVersion: '0.2.0', pinTag: 'v0.7.0', headTags: ['v0.2.0'], published })).mode,
-    'refuse',
-  );
+  assert.equal(decideRelease(state({ published, aliasPublished: published })).mode, 'refuse');
+  const recorded = state({
+    manifestVersion: '0.2.0',
+    pinTag: 'v0.7.0',
+    headTags: ['v0.2.0'],
+    published,
+    aliasPublished: published,
+  });
+  assert.equal(decideRelease(recorded).mode, 'refuse');
 });
 
 test('a version already tagged at another commit is refused, not regenerated', () => {
   const movedOn = state({ aioTag: 'v0.6.0', version: '0.1.5', manifestVersion: '0.1.5', versionTagged: true });
 
-  assert.match(JSON.stringify(decideRelease(movedOn)), /already tagged/);
+  const result = decideRelease(movedOn);
+  assert.equal(result.mode, 'refuse');
+  assert.match(result.reason, /already tagged at another commit; choose a new version/);
 });
 
 test('an aio tag older than the pin is refused', () => {
@@ -170,7 +176,7 @@ test('a recorded pre-release retries on next only for the same pin and before ne
   assert.deepEqual(decideRelease(recorded), { mode: 'publish-recorded', distTag: 'next' });
   assert.equal(decideRelease({ ...recorded, pinTag: 'v0.6.0' }).mode, 'refuse');
   assert.equal(decideRelease({ ...recorded, headTags: [] }).mode, 'refuse');
-  assert.equal(decideRelease({ ...recorded, published: [version] }).mode, 'refuse');
+  assert.equal(decideRelease({ ...recorded, published: [version], aliasPublished: [version] }).mode, 'refuse');
   assert.equal(decideRelease({ ...recorded, published: ['0.2.0-next.1'] }).mode, 'refuse');
 });
 
@@ -181,10 +187,20 @@ test('the decision CLI writes the mode and dist-tag without a registry or checko
     const spec = { tag: 'v0.7.0', commit: 'a'.repeat(40) };
     const manifest = { type: 'module', name: 'fixture', version: '0.2.0-next.0', appsolutely: { spec } };
     writeFileSync(join(cwd, 'package.json'), JSON.stringify(manifest));
+    writeFileSync(
+      join(cwd, 'scripts/lib/registry.ts'),
+      `export async function readPublished() {
+        return [{ versions: new Map() }, { versions: new Map([['0.2.0-next.0', {}]]) }];
+      }`,
+    );
     writeFileSync(join(cwd, 'npm'), '#!/bin/sh\n[ "$1" = view ] || exit 1\necho "[]"\n', { mode: 0o755 });
     writeFileSync(join(cwd, 'git'), '#!/bin/sh\nif [ "$2" = --points-at ]; then echo v0.2.0-next.0; fi\n', {
       mode: 0o755,
     });
+    const older = ['scripts/release-decide.ts', '--aio', '.', '--aio-tag', spec.tag, '--version', '0.1.9'];
+    const refusal = spawnSync(process.execPath, older, { cwd, env: { PATH: cwd }, encoding: 'utf8' });
+    assert.equal(refusal.status, 1);
+    assert.match(refusal.stderr, /published 0.2.0-next.0/);
     for (const [version, mode, tag] of [
       ['0.2.0-next.0', 'publish-recorded', 'next'],
       ['0.2.0-next.1', 'release', 'next'],
@@ -200,25 +216,34 @@ test('the decision CLI writes the mode and dist-tag without a registry or checko
   }
 });
 
-test('both tarballs receive the dist-tag selected by the release decision', () => {
+test('the serialized publish job uses the checked helper and the selected dist-tag without installing dependencies', () => {
+  type Step = { id?: string; run?: string; uses?: string; env?: { DIST_TAG: string; VERSION: string } };
   const workflow = parse(readFileSync('.github/workflows/release.yml', 'utf8')) as {
+    concurrency: { group: string; 'cancel-in-progress': boolean };
     jobs: {
-      release: { outputs?: { dist_tag: string }; steps: { id?: string; run?: string }[] };
-      publish: { needs: string; steps: { run?: string; env?: { DIST_TAG: string } }[] };
+      release: { outputs: { dist_tag: string }; steps: Step[] };
+      publish: { needs: string; steps: Step[] };
     };
   };
+  assert.deepEqual(workflow.concurrency, { group: 'release', 'cancel-in-progress': false });
   const { release, publish } = workflow.jobs;
   assert.match(release.steps.find((step) => step.id === 'decide')?.run ?? '', /pnpm release:decide/);
-  assert.equal(release.outputs?.dist_tag, '${{ steps.decide.outputs.dist_tag }}');
+  assert.equal(release.outputs.dist_tag, '${{ steps.decide.outputs.dist_tag }}');
   assert.equal(publish.needs, 'release');
-  const steps = publish.steps.filter((step) => step.run?.includes('npm publish'));
-  assert.equal(steps.length, 1);
-  const [step] = steps;
-  assert.ok(step?.run);
-  assert.equal(step.env?.DIST_TAG, '${{ needs.release.outputs.dist_tag }}');
-  assert.match(step.run, /case "\$DIST_TAG" in\s+next\|latest\) ;;\s+\*\).*exit 1 ;;/);
-  assert.match(step.run, /for directory in \.release \.release\/alias; do\s+set -- "\$directory"\/\*\.tgz/);
-  assert.match(step.run, /npm publish "\$1" --provenance --access public --tag "\$DIST_TAG" --ignore-scripts\s+done/);
+  const upload = release.steps.findIndex((step) => step.uses?.startsWith('actions/upload-artifact'));
+  assert.ok(upload > 0);
+  const prepare = release.steps
+    .slice(0, upload)
+    .map((step) => step.run)
+    .join('\n');
+  assert.match(prepare, /git archive .*scripts\/publish\.ts.*\| tar -x -C \.release/);
+  const commands = publish.steps.filter((step) => step.run);
+  assert.deepEqual(
+    commands.map((step) => step.run),
+    ['node .release/scripts/publish.ts'],
+  );
+  assert.equal(commands[0]?.env?.DIST_TAG, '${{ needs.release.outputs.dist_tag }}');
+  assert.equal(commands[0]?.env?.VERSION, '${{ inputs.version }}');
 });
 
 test('a recorded version whose pin names a different aio release is refused rather than published', () => {
@@ -227,10 +252,60 @@ test('a recorded version whose pin names a different aio release is refused rath
   assert.equal(decideRelease(mismatched).mode, 'refuse');
 });
 
-test('npm view output reads as a list whether npm printed one version or several', () => {
-  assert.deepEqual(parsePublishedVersions('"0.1.0"'), ['0.1.0']);
-  assert.deepEqual(parsePublishedVersions('["0.1.0","0.2.0"]'), ['0.1.0', '0.2.0']);
+test('large numeric identifiers retain their full precision', () => {
+  assert.ok(compareVersions('0.2.0-next.10000000000000000', '0.2.0-next.10000000000000001') < 0);
 });
+
+test('set-version refuses invalid pre-release numbers without writing either manifest', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'sdk-version-'));
+  try {
+    cpSync('scripts', join(cwd, 'scripts'), { recursive: true });
+    const manifests = ['package.json', 'packages/asly-sdk/package.json'];
+    for (const file of manifests) cpSync(file, join(cwd, file));
+    const result = spawnSync(process.execPath, ['scripts/set-version.ts', '0.2.0-next.01'], { cwd, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Usage: pnpm set-version/);
+    for (const file of manifests) assert.deepEqual(readFileSync(join(cwd, file)), readFileSync(file));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+for (const [version, distTag] of [
+  ['0.2.0-next.0', 'next'],
+  ['0.2.0', 'latest'],
+] as const) {
+  for (const recorded of [false, true]) {
+    for (const main of [false, true]) {
+      for (const alias of [false, true]) {
+        for (const newer of ['neither', 'main', 'alias']) {
+          test(`dispatch ${distTag}: recorded=${recorded}, main=${main}, alias=${alias}, newer=${newer}`, () => {
+            const versions = (present: boolean, name: string) => [
+              ...(present ? [version] : []),
+              ...(newer === name ? ['0.3.0-alpha'] : []),
+            ];
+            const decision = decideRelease(
+              state({
+                version,
+                manifestVersion: version,
+                headTags: recorded ? [`v${version}`] : [],
+                versionTagged: recorded,
+                pinTag: 'v0.7.0',
+                published: versions(main, 'main'),
+                aliasPublished: versions(alias, 'alias'),
+              }),
+            );
+            if (newer !== 'neither' || (main && alias) || (!recorded && (main || alias))) {
+              assert.equal(decision.mode, 'refuse');
+            } else {
+              assert.deepEqual(decision, { mode: recorded ? 'publish-recorded' : 'release', distTag });
+            }
+          });
+        }
+      }
+    }
+  }
+}
 
 test('the watch is red only for a release the pin is behind', () => {
   const never = () => false;
