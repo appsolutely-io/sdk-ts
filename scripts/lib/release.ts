@@ -107,7 +107,7 @@ export function decideRelease(state: ReleaseState): ReleaseDecision {
   if (!recorded && state.versionTagged && !complete) {
     return refuse(
       `v${state.version} is already tagged at another commit. ${RETRY_ADVICE}. ` +
-        'You can also dispatch again with the same inputs if the recorded commit is still at the tip of the default branch and at least one package is missing.',
+        'You can also dispatch again with the same inputs if the recorded commit is still at the tip of the default branch and at least one package is missing',
     );
   }
   if (complete || (!recorded && (main || alias))) {
@@ -133,8 +133,11 @@ export function decideRelease(state: ReleaseState): ReleaseDecision {
 }
 
 export function newerPublication(version: string, published: string[]): string | null {
-  const newer = published.find((candidate) => compareVersions(version, candidate) < 0);
-  return newer === undefined ? null : `${version} is not newer than the published ${newer}. Choose a higher version.`;
+  let highest = version;
+  for (const candidate of published) {
+    if (compareVersions(candidate, highest) > 0) highest = candidate;
+  }
+  return highest === version ? null : `${version} is not newer than the published ${highest}. Choose a higher version`;
 }
 
 export interface WatchVerdict {

@@ -127,6 +127,19 @@ for (const [version, tag] of [
   }
 }
 
+test('the publisher names the highest version across both packages before writing', async () => {
+  const request = async (url: string): Promise<Response> => {
+    const name = registryPackage(url);
+    return metadata(name, name === main ? '0.2.1' : '0.3.0', 'same', false);
+  };
+  const calls: string[][] = [];
+  const attempt = publishChecked(root, '0.2.0', 'latest', request, (args) => calls.push(args));
+  await assert.rejects(attempt, {
+    message: '0.2.0 is not newer than the published 0.3.0. Choose a higher version.',
+  });
+  assert.deepEqual(calls, []);
+});
+
 test('a failed alias write resumes from fresh metadata without repeating the main write', async () => {
   const version = '0.2.0';
   const calls: string[] = [];

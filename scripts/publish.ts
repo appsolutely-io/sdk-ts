@@ -31,7 +31,7 @@ export async function publishChecked(
     version,
     packages.flatMap((pkg) => [...pkg.versions.keys()]),
   );
-  if (refusal) throw new Error(refusal);
+  if (refusal) throw new Error(`${refusal}.`);
 
   // Validate both before the first write, including the alias when only the main package is missing.
   const missing = tarballs.filter(({ integrity }, index) => {

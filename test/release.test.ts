@@ -75,6 +75,18 @@ test('a version published under both names is refused, recorded or not', () => {
   assert.equal(decideRelease(recorded).mode, 'refuse');
 });
 
+test('a stale release names the highest version published under either package name', () => {
+  for (const packages of [
+    { published: ['0.2.9', '0.2.10'], aliasPublished: [] },
+    { published: ['0.2.9'], aliasPublished: ['0.2.10'] },
+    { published: ['0.2.10'], aliasPublished: ['0.2.9'] },
+  ]) {
+    const result = decideRelease(state(packages));
+    assert.equal(result.mode, 'refuse');
+    assert.match(result.reason, /published 0\.2\.10\. Choose a higher version$/);
+  }
+});
+
 test('a version already tagged at another commit is refused, not regenerated', () => {
   const movedOn = state({ aioTag: 'v0.6.0', version: '0.1.5', manifestVersion: '0.1.5', versionTagged: true });
 
@@ -251,6 +263,8 @@ esac
       const refusal = spawnSync(process.execPath, args, { cwd, env: { PATH: cwd }, encoding: 'utf8' });
       assert.equal(refusal.status, 1);
       assert.match(refusal.stderr, reason);
+      assert.doesNotMatch(refusal.stderr, /\.\./);
+      assert.ok(refusal.stderr.trimEnd().endsWith('.'));
     }
     for (const [version, mode, tag] of [
       ['0.2.0-next.0', 'publish-recorded', 'next'],
