@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
-import { headerNamesAddress, namesAddress } from '../scripts/lib/addresses.ts';
+import { classifications, headerNamesAddress, inventory, namesAddress } from '../scripts/lib/addresses.ts';
 import { generatedFiles } from '../scripts/lib/generate.ts';
 import { readModel } from '../scripts/lib/reader.ts';
 import { registries, routeIndex } from '../scripts/lib/routes.ts';
@@ -222,6 +222,15 @@ accepts('a path segment that only contains the word realtime', add('/api/v1/real
 test('a sensitive field in a successful realtime answer makes the operation push', () => {
   assert.equal(submitted(push).access, 'push');
 });
+test('a sensitive field in any success status makes the operation push', () => {
+  for (const status of ['201', '202']) {
+    const edit = realtime((doc, submit) => {
+      doc.components.schemas.Notice = secret;
+      submit.responses[status] = answer('Notice');
+    });
+    assert.equal(submitted(edit).access, 'push', status);
+  }
+});
 test('a sensitive field behind a renamed property and a reference still makes the operation push', () => {
   const edit = realtime((doc) => {
     doc.components.schemas.Problem.properties.renamed = { type: 'array', items: secret };
@@ -283,6 +292,11 @@ test('accepts segments that start with a dot', () => {
 test('refuses a path without a leading slash', () => {
   assert.deepEqual(pathProblems(['status']), ['status: path without a leading slash']);
 });
+test('refuses a placeholder that an object literal would take for its prototype', () => {
+  const reason = /\/api\/v1\/x\/\{__proto__\}: unsupported placeholder \{__proto__\}/;
+  assert.throws(() => index(add('/api/v1/x/{__proto__}', { parameters: [pathParameter('__proto__')] })), reason);
+  assert.deepEqual(pathProblems(['/api/v1/__proto__/{proto}']), []);
+});
 test('refuses a repeated placeholder', () => {
   assert.deepEqual(pathProblems(['/api/v1/{x}/{y}/{x}']), ['/api/v1/{x}/{y}/{x}: repeated placeholder']);
   assert.deepEqual(pathProblems(['/api/v1/{x}/{X}', '/api/v1/a/a']), []);
@@ -316,7 +330,15 @@ test('every path of the document is checked, also one the reader cannot use', ()
 refuses(
   'a repeated operationId',
   add('/api/v1/added', { operationId: 'submit' }),
-  /submit GET \/api\/v1\/added: duplicate operationId/,
+  /submit GET \/api\/v1\/added: duplicate operationId, first used by POST \/api\/v1\/items\/\{id\}\. Give each operation its own\./,
+);
+refuses(
+  'an operationId used three times under its first operation',
+  (doc, submit) => {
+    add('/api/v1/added', { operationId: 'submit' })(doc, submit);
+    add('/api/v1/more', { operationId: 'submit' })(doc, submit);
+  },
+  /submit GET \/api\/v1\/more: duplicate operationId, first used by POST \/api\/v1\/items/,
 );
 refuses(
   'the same template with other placeholder names',
@@ -391,6 +413,44 @@ refuses(
   (_, submit) => (submit.responses[200].headers['x-request-ID'] = header()),
   /submit .*: 200 has a duplicate header/,
 );
+test('a header name that is no HTTP token is refused before the search for addresses', () => {
+  for (const name of ['Location ', ' Location', 'X Count', 'X-Count:']) {
+    const reason = `submit POST /api/v1/items/{id}: unsupported header name "${name}"`;
+    const names = (edit: Edit) =>
+      assert.throws(
+        () => index(edit),
+        (error: Error) => error.message.includes(reason),
+      );
+    names((_, submit) => (submit.responses[200].headers[name] = header()));
+    names((_, submit) => submit.parameters.push(headerParameter(name, false)));
+  }
+});
+test('request and answer header names follow the HTTP token alphabet', () => {
+  const punctuation = "!#$%&'*+-.^_`|~";
+  for (const character of [...Array.from({ length: 128 }, (_, code) => String.fromCharCode(code)), 'é']) {
+    const allowed = /[0-9A-Za-z]/.test(character) || punctuation.includes(character);
+    const name = allowed ? character : `X${character}`;
+    const edits: Edit[] = [
+      (_, submit) => (submit.responses[200].headers[name] = header()),
+      (_, submit) => submit.parameters.push(headerParameter(name, false)),
+    ];
+    for (const edit of edits) {
+      const context = JSON.stringify(name);
+      if (allowed) assert.doesNotThrow(() => index(edit), context);
+      else {
+        const reason = `submit POST /api/v1/items/{id}: unsupported header name "${name}"`;
+        assert.throws(
+          () => index(edit),
+          (error: Error) => error.message.includes(reason),
+          context,
+        );
+      }
+    }
+  }
+});
+accepts('a query name with characters no header name may hold', (_, submit) =>
+  submit.parameters.push({ ...submit.parameters[1], name: 'filter[a b]' }),
+);
 for (const status of ['204', '205', '304'])
   refuses(
     `content with status ${status}`,
@@ -413,7 +473,25 @@ test('all broken rules of a document are named at once', () => {
   );
 });
 
-test('the rules on operations leave other paths alone', () => {
+test('rules on headers, parameters and content are reported for other paths', () => {
+  const { unclassified, routes } = index((doc) => {
+    const { get } = doc.paths['/status'];
+    get.parameters = [headerParameter('Idempotency-Key', true), headerParameter('idempotency-key', true)];
+    get.responses[200].headers = { 'X-Count': header(), 'x-count': header(), 'Location ': header() };
+    get.responses[304] = answer();
+    doc.paths['/unnamed'] = { get: { ...get, responses: { 304: answer() }, parameters: [], operationId: undefined } };
+  });
+  assert.deepEqual(unclassified, [
+    'GET /unnamed: 304 cannot carry content',
+    'status GET /status: 200 has a duplicate header',
+    'status GET /status: 304 cannot carry content',
+    'status GET /status: duplicate header parameter idempotency-key',
+    'status GET /status: unsupported header name "Location "',
+  ]);
+  assert.equal(routes.length, 1);
+});
+
+test('the other rules on operations leave other paths alone', () => {
   const edit = (doc: Tree) =>
     Object.assign(doc.paths['/status'].get, {
       operationId: 'submit',
@@ -431,6 +509,9 @@ test('the rules on operations leave other paths alone', () => {
 for (const name of [
   ...['url', 'uri', 'link', 'href', 'urls', 'uris', 'links', 'hrefs', 'URL', 'URLs', 'Link'],
   ...['cover_url', 'next_uri', 'magic_link', 'image_href', 'image_urls', 'cover-url', 'x.url', 'cover_2_url'],
+  'cover_url_',
+  'cover_url ',
+  'cover_url_- ',
   ...['nextUrl', 'requestUri', 'shareLink', 'imageUrls', 'nextURL', 'nextURLs', 'image2Url', 'HTMLUrl', 'APIUri'],
 ])
   test(`the name ${name} says that a field holds an address`, () => assert.equal(namesAddress(name), true));
@@ -638,6 +719,52 @@ test('a classification counts as used wherever the document declares the field',
   }
 });
 
+test('the classification lists hold exactly the reviewed addresses', () => {
+  const nonPages = [
+    'CheckoutSession.success_url',
+    'CheckoutSession.cancel_url',
+    'PortalSession.return_url',
+    'Problem.type',
+    'RealtimePollingConnection.events_url',
+    'RealtimeHubConnection.url',
+    'RealtimeHubToken.url',
+    'OfrepEventStream.url',
+    'OfrepEventStream.endpoint.origin',
+    'OfrepEventStream.endpoint.requestUri',
+  ];
+  const pages = [
+    'Order.payment_url',
+    'CheckoutSession.url',
+    'BillingEntry.url',
+    'PortalSession.url',
+    'OrganisationBillingOperation.confirmation_url',
+    'MemberSubscription.manage_url',
+    'SubscriptionSource.manage_url',
+    'MemberDeletionStatus.cancel_url',
+    'MemberDeletionAccepted.cancel_url',
+    'DeletionBlocker.resolve_url',
+    'Announcement.link',
+    'InboxMessage.link',
+    'ApiVersion.documentation',
+    'ApiVersion.successor',
+    'createMeCheckoutSession 409.payment_url',
+    'createMeCheckoutSession 409.manage_url',
+    'intentsMeStorePurchase 409.payment_url',
+    'createMeDeletion 403.verify_url',
+    'createMeTrial 403.verify_url',
+    'deleteMeSession 403.verify_url',
+    'end-othersMeSession 403.verify_url',
+    'changeMeSubscription 403.verify_url',
+    'resumeMeSubscription 403.verify_url',
+  ];
+  assert.deepEqual([...classifications()].sort(), [...pages, ...nonPages].sort());
+  const { schema } = readModel(fixture()).model.operations[0]!.parameters![0]!;
+  for (const field of [...pages, ...nonPages]) {
+    const { page, unclassified } = inventory({ ...schema!, description: 'The URL' }, field, new Set());
+    assert.deepEqual({ page, unclassified }, { page: pages.includes(field), unclassified: [] }, field);
+  }
+});
+
 // The lists the client reads
 
 test('the client lists name required idempotency keys and documented 304 answers on every path', () => {
@@ -686,7 +813,7 @@ test('generation refuses an unsupported versioned shape and a broken rule', asyn
   );
   await assert.rejects(
     generate((doc) => delete doc.paths['/api/v1/me'].get.security),
-    /Refusing the API document:\ngetMe GET \/api\/v1\/me: declares 401 without security$/,
+    /Refusing the API document\. [^\n]*scripts\/lib\/rules\.ts:\ngetMe GET \/api\/v1\/me: declares 401 without security$/,
   );
 });
 

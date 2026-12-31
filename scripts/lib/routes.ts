@@ -1,6 +1,6 @@
 import { classifications, headerNamesAddress, inventory } from './addresses.ts';
 import type { Model, Operation } from './reader.ts';
-import { operationProblems, pathProblems } from './rules.ts';
+import { messageProblems, operationProblems, pathProblems } from './rules.ts';
 
 interface Route {
   id: string;
@@ -38,10 +38,14 @@ export function registries({ operations }: Model): { keyed: string[]; notModifie
 export function routeIndex(model: Model): { routes: Route[]; unclassified: string[]; unused: string[] } {
   const versioned = model.operations.filter(({ scope }) => scope === 'core');
   const problems = [...pathProblems(model.paths), ...operationProblems(versioned)];
-  if (problems.length) throw new Error(`Refusing the API document:\n${problems.join('\n')}`);
+  if (problems.length)
+    throw new Error(
+      `Refusing the API document. Correct it, or change the rule in scripts/lib/rules.ts:\n${problems.join('\n')}`,
+    );
 
   const routes: Route[] = [];
-  const reports = new Set<string>();
+  // Versioned operations have passed these rules above.
+  const reports = new Set(model.operations.flatMap(messageProblems));
   const failures = new Set<string>();
   const unused = classifications();
   const inputs = (id: string | null, content: NonNullable<Operation['body']>['content']) => {
@@ -49,6 +53,8 @@ export function routeIndex(model: Model): { routes: Route[]; unclassified: strin
       for (const field of inventory(schema, `${id} input`, unused).unclassified) reports.add(`${id} input: ${field}`);
   };
   for (const operation of model.operations) {
+    const parameters: [name: string, format: 'uuid' | 'string'][] = [];
+    const responses: [status: string, response: Route['responses'][string]][] = [];
     const id = operation.id ?? `${operation.method} ${operation.path}`;
     const route: Route = {
       id,
@@ -65,7 +71,7 @@ export function routeIndex(model: Model): { routes: Route[]; unclassified: strin
     for (const { in: location, name, schema } of operation.parameters ?? []) {
       const field = name ?? '';
       if (inventory(schema, field, new Set(), field).unclassified.length) reports.add(`${id} ${location}: ${field}`);
-      if (location === 'path') route.parameters[field] = schema?.format ?? 'string';
+      if (location === 'path') parameters.push([field, schema?.format ?? 'string']);
       if (location === 'query') route.query.push(field);
     }
     const issues: string[] = [];
@@ -76,7 +82,7 @@ export function routeIndex(model: Model): { routes: Route[]; unclassified: strin
         if (headerNamesAddress(name, header))
           issues.push(`${location} header ${name}: the index cannot rewrite an address in a header`);
       // No accepted header carries an address, so there is none to rewrite.
-      route.responses[status] = { content: !!content, headers: (headers ?? []).map(([name]) => name), uriHeaders: [] };
+      responses.push([status, { content: !!content, headers: (headers ?? []).map(([name]) => name), uriHeaders: [] }]);
       for (const [, { schema }] of content ?? []) {
         const fields = inventory(schema, location, unused);
         if (fields.page) route.page = true;
@@ -84,6 +90,9 @@ export function routeIndex(model: Model): { routes: Route[]; unclassified: strin
         for (const field of fields.unclassified) issues.push(`${location}: ${field}`);
       }
     }
+    // The names come from the document, and an assignment by one of them could reach a setter.
+    route.parameters = Object.fromEntries(parameters);
+    route.responses = Object.fromEntries(responses);
     // The credentials of a realtime connection belong to the member's own device.
     if (route.access !== 'backend' && operation.requires === 'realtime' && credential) route.access = 'push';
     const eligible = operation.scope === 'core' && (route.access === 'member' || route.access === 'public');

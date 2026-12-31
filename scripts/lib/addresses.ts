@@ -49,7 +49,7 @@ const describesAddress = (description: string | null): boolean => /\bURLs?\b/i.t
 /** Whether the last word of a camelCase, snake_case or hyphenated name says that the value is an address. */
 export function namesAddress(name: string): boolean {
   const words = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z])([A-Z][a-z]{2})/g, '$1_$2');
-  return /(?:^|[^a-z0-9])(?:url|uri|link|href)s?$/i.test(words);
+  return /(?:^|[^a-z0-9])(?:url|uri|link|href)s?[^a-z0-9]*$/i.test(words);
 }
 
 export function headerNamesAddress(name: string, { description, schema }: Node<'Header'>): boolean {
