@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, test } from 'node:test';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { parse } from 'yaml';
+import { methods } from '../scripts/lib/route-shape.ts';
+import { parseSpec } from '../scripts/lib/parse.ts';
 import { MOCK_HEADER, createClient, mockOperations, type ClientOptions } from '../src/index.ts';
 import { mockTransport, type MockAnswer } from '../src/mock.ts';
 import { SPEC_FILE } from '../scripts/lib/spec.ts';
@@ -185,11 +186,7 @@ test('each answer is a fresh copy, so a caller changing one does not change the 
 });
 
 test('every bundled answer is a documented operation and matches its response schema', () => {
-  type Schema = Record<string, unknown>;
-  const document = parse(readFileSync(SPEC_FILE, 'utf8')) as {
-    paths: Record<string, Record<string, { responses: Record<string, Schema> }>>;
-    components: { responses?: Record<string, Schema> };
-  };
+  const document = parseSpec(readFileSync(SPEC_FILE, 'utf8'));
   const ajv = new Ajv2020({ strict: false, allErrors: true, validateSchema: false });
   addFormats.default(ajv);
   ajv.addSchema(document as object, 'document');
@@ -199,14 +196,17 @@ test('every bundled answer is a documented operation and matches its response sc
   for (const [key, answer] of Object.entries(mockOperations)) {
     const [method = '', path = ''] = key.split(' ');
     const status = String(answer?.status);
-    const response = document.paths[path]?.[method.toLowerCase()]?.responses[status];
+    const item = document.paths?.[path];
+    const verb = methods.find((name) => name === method.toLowerCase());
+    const operation = item && !('$ref' in item) && verb ? item[verb] : undefined;
+    const response = operation && !('$ref' in operation) ? operation.responses?.[status] : undefined;
     if (response === undefined) {
       failures.push(`${key}: no documented ${status} answer`);
       continue;
     }
     // A response is either inline or a reference to a shared one under components.
     const at =
-      typeof response.$ref === 'string'
+      '$ref' in response
         ? response.$ref.slice(1)
         : `/paths/${escape(path)}/${method.toLowerCase()}/responses/${status}`;
     const validate = ajv.compile({ $ref: `document#${at}/content/application~1json/schema` });

@@ -9,7 +9,7 @@ import {
   type PathItemObject,
   type ReferenceObject,
 } from 'openapi-typescript';
-import { parse } from 'yaml';
+import { parseSpec } from '../scripts/lib/parse.ts';
 import { createClient } from '../src/index.ts';
 
 function resolve<T>(document: OpenAPI3, value: T | ReferenceObject): T {
@@ -38,7 +38,7 @@ function recordingFetch(status = 200, body: unknown = { data: [] }, contentType 
 }
 
 test('every operation in the document is keyed exactly when its header is required', async () => {
-  const document: OpenAPI3 = parse(readFileSync(new URL('../spec/openapi.yaml', import.meta.url), 'utf8'));
+  const document: OpenAPI3 = parseSpec(readFileSync(new URL('../spec/openapi.yaml', import.meta.url), 'utf8'));
   const { calls, fetch } = recordingFetch();
   const client = createClient({ baseUrl: 'https://example.test', fetch });
   const request = client.request as (
@@ -412,7 +412,7 @@ test('conditional reads return the original 304 Response with neither data nor e
 });
 
 test('every generic request handles 304 only when its operation documents it', async () => {
-  const document: OpenAPI3 = parse(readFileSync(new URL('../spec/openapi.yaml', import.meta.url), 'utf8'));
+  const document: OpenAPI3 = parseSpec(readFileSync(new URL('../spec/openapi.yaml', import.meta.url), 'utf8'));
   const paths = document.paths;
   assert.ok(paths);
   const referencedPath = '/api/v1/products';

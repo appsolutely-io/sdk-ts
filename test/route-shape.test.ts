@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { OpenAPI3 } from 'openapi-typescript';
-import { parse } from 'yaml';
+import { parseSpec } from '../scripts/lib/parse.ts';
 import { validateRoutes } from '../scripts/lib/route-shape.ts';
 import { routeIndex } from '../scripts/lib/routes.ts';
 import { SPEC_FILE } from '../scripts/lib/spec.ts';
@@ -272,7 +272,7 @@ test('every pinned field is checked in each role, indexed or harmless under a st
   assert.deepEqual(missed, []);
 });
 
-const pin: OpenAPI3 = parse(readFileSync(SPEC_FILE, 'utf8'));
+const pin: OpenAPI3 = parseSpec(readFileSync(SPEC_FILE, 'utf8'));
 for (const [label, { kind, node, key, path, parent, slot }] of examples(pin)) {
   const pathType = label.startsWith('parameter:path/') && kind === 'schema' && key === 'type';
   if (!pathType && !required[kind]?.includes(key) && !kind.startsWith('x-') && kind !== 'restart') continue;

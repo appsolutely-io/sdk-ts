@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { OpenAPI3, SchemaObject, ReferenceObject } from 'openapi-typescript';
-import { parse, stringify } from 'yaml';
+import { stringify } from 'yaml';
+import { parseSpec } from '../scripts/lib/parse.ts';
 import { generatedFiles } from '../scripts/lib/generate.ts';
 import { inventory } from '../scripts/lib/addresses.ts';
 import { routeIndex } from '../scripts/lib/routes.ts';
 import { SPEC_FILE } from '../scripts/lib/spec.ts';
 import { routes } from '../src/generated/routes.ts';
 
-const document: OpenAPI3 = parse(readFileSync(SPEC_FILE, 'utf8'));
+const document: OpenAPI3 = parseSpec(readFileSync(SPEC_FILE, 'utf8'));
 
 test('the index covers exactly the versioned paths, including the version root and unavailable operations', () => {
   const expected = Object.entries(document.paths ?? {}).flatMap(([path, item]) =>

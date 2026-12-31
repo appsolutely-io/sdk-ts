@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parse } from 'yaml';
+import { parseSpec } from '../../scripts/lib/parse.ts';
 import { SPEC_FILE } from '../../scripts/lib/spec.ts';
 import { createClient, type UserAddress } from '../../src/index.ts';
 import type { IsAny } from '../support/types.ts';
@@ -27,7 +27,7 @@ function typed<T>(value: T, ...notAny: IsAny<T> extends true ? [never] : []): T 
 
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 
-function operations(document: { paths?: Record<string, Record<string, unknown>> }): string[] {
+function operations(document: { paths?: Record<string, object> }): string[] {
   return Object.entries(document.paths ?? {}).flatMap(([path, item]) =>
     Object.keys(item)
       .filter((method) => METHODS.includes(method))
@@ -40,7 +40,7 @@ test('the install serves every operation the pinned document describes', async (
   assert.equal(response.status, 200, JSON.stringify(error));
 
   const served = new Set(operations(data as { paths?: Record<string, Record<string, unknown>> }));
-  const missing = operations(parse(readFileSync(SPEC_FILE, 'utf8'))).filter((operation) => !served.has(operation));
+  const missing = operations(parseSpec(readFileSync(SPEC_FILE, 'utf8'))).filter((operation) => !served.has(operation));
 
   assert.deepEqual(missing, [], 'the install runs an aio older than the pinned document, or a different API');
 });

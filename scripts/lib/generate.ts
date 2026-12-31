@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import openapiTS, { astToString, type OpenAPI3 } from 'openapi-typescript';
-import { parse } from 'yaml';
+import { parseSpec } from './parse.ts';
 import { operations } from './operations.ts';
 import { parameterKey } from './route-shape.ts';
 import { routeIndex } from './routes.ts';
@@ -29,7 +29,7 @@ async function clientSchema(document: OpenAPI3): Promise<string> {
 }
 
 export async function generatedFiles(text: string): Promise<Map<string, string>> {
-  const document: OpenAPI3 = parse(text);
+  const document: OpenAPI3 = parseSpec(text);
   const { routes, unclassified, unused } = routeIndex(document);
   if (unused.length)
     throw new Error(`Unused address classifications. Remove them from scripts/lib/addresses.ts:\n${unused.join('\n')}`);

@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import { generatedFiles, generatedDrift } from '../scripts/lib/generate.ts';
 import { spawnSync } from 'node:child_process';
 import { transpileModule, ModuleKind } from 'typescript';
-import { parse, stringify } from 'yaml';
+import { stringify } from 'yaml';
+import { parseSpec } from '../scripts/lib/parse.ts';
 import type { OpenAPI3 } from 'openapi-typescript';
 import { GENERATED_FILE, RELEASE_TAG, SPEC_FILE, aioRepository, pinMismatch, readPin } from '../scripts/lib/spec.ts';
 
@@ -27,7 +28,7 @@ test('the committed client types are what the committed document generates', asy
 });
 
 async function generatedModule(document: OpenAPI3) {
-  const generated = (await generatedFiles(stringify(document))).get(GENERATED_FILE);
+  const generated = (await generatedFiles(stringify(document, { aliasDuplicateObjects: false }))).get(GENERATED_FILE);
   assert.ok(generated);
   const { outputText } = transpileModule(generated, { compilerOptions: { module: ModuleKind.ESNext } });
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
@@ -38,9 +39,9 @@ async function registry(
   name: 'keyedOperations' | 'notModifiedOperations',
   parameters: Record<string, unknown> = {},
 ) {
-  const document = parse(readFileSync(SPEC_FILE, 'utf8'));
-  Object.assign(document.paths, paths);
-  Object.assign(document.components.parameters, parameters);
+  const document = parseSpec(readFileSync(SPEC_FILE, 'utf8'));
+  Object.assign(document.paths!, paths);
+  Object.assign(document.components!.parameters!, parameters);
   const module = await generatedModule(document);
   const entries = Object.entries(module[name]);
   const keys = entries.map(([key]) => key);
@@ -86,7 +87,7 @@ test('the conditional registry includes every method outside the indexed prefix'
 });
 
 test('generation preserves empty registries when the pin has no keyed or conditional operations', async () => {
-  const document: OpenAPI3 = parse(readFileSync(SPEC_FILE, 'utf8'));
+  const document: OpenAPI3 = parseSpec(readFileSync(SPEC_FILE, 'utf8'));
   for (const item of Object.values(document.paths!)) {
     if ('$ref' in item) continue;
     for (const method of ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const) {
@@ -112,8 +113,8 @@ test('a newly documented keyed operation generates a buildable client that suppl
       cpSync(join(root, path), join(work, path), { recursive: true });
     }
     symlinkSync(join(root, 'node_modules'), join(work, 'node_modules'), 'dir');
-    const document = parse(readFileSync(SPEC_FILE, 'utf8'));
-    document.paths['/api/v1/example-writes/{id}'] = {
+    const document = parseSpec(readFileSync(SPEC_FILE, 'utf8'));
+    document.paths!['/api/v1/example-writes/{id}'] = {
       post: {
         operationId: 'createExampleWrite',
         parameters: [

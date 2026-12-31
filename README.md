@@ -156,6 +156,8 @@ pnpm verify
 
 Before building the index, the generator checks the root server (`/`), security definitions, versioned paths and referenced objects against the supported subset of [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html). Document security applies when an operation omits it. With neither declaration the operation is public. The generator rejects unknown fields and formats, unsupported parameter shapes, ambiguous versions and equivalent templates for the same method. Literal segments use ASCII letters, digits and `-._~`, excluding `.` and `..`. Each placeholder occupies a whole segment and occurs once. Parameters must be unique within each list by location and name (case-insensitive for headers). Operation parameters can override path parameters.
 
+The generator and validator read a single [YAML 1.2](https://yaml.org/spec/1.2.2/) document. Use string keys or canonical decimal integers. Keys must be unique after conversion to strings. Merge keys, anchors, aliases, explicit tags and `__proto__` keys are rejected before conversion to JavaScript objects.
+
 Review new fields in `scripts/lib/route-shape.ts` before allowing them so that nested addresses and sensitive properties stay visible. A sensitive body field or header in a successful realtime response excludes the operation from forwarding. Unsupported shapes outside the index appear in the generation report. The internal route index is excluded from the published package. `pnpm check:generated` also reports unexpected `.ts` files in `src/generated/`.
 
 ## Release
