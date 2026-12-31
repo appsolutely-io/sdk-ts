@@ -60,6 +60,15 @@ export async function conditional(): Promise<void> {
     const body: string = text.data;
     void body;
   }
+  const evaluated = await client.POST('/api/v1/app-config/apps/{client_id}/ofrep/v1/evaluate/flags', {
+    params: { path: { client_id: 'app' } },
+    body: { context: { targetingKey: 'visitor' } },
+  });
+  if (!evaluated.error) {
+    // @ts-expect-error a conditional POST can return no representation either
+    evaluated.data.flags;
+  }
+  if (evaluated.data !== undefined) evaluated.data.flags;
   // @ts-expect-error conditional response typing must retain required feed parameters
   await client.GET('/api/v1/me/messages/changes');
   // @ts-expect-error generic request typing must retain required feed parameters
