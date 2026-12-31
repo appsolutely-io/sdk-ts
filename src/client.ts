@@ -68,10 +68,13 @@ type ClientResponse<Operation extends object, Init> =
   | FetchResponse<Operation, Init, ResponseMedia>
   | (Operation extends { responses: infer Responses } ? (304 extends keyof Responses ? NotModified : never) : never);
 
-type GetMethod = <Path extends PathsWithMethod<'get'>, Init extends MaybeOptionalInit<ClientPaths[Path], 'get'>>(
+type ClientMethod<Method extends HttpMethod> = <
+  Path extends PathsWithMethod<Method>,
+  Init extends MaybeOptionalInit<ClientPaths[Path], Method>,
+>(
   url: Path,
   ...init: InitArgs<Init>
-) => Promise<ClientResponse<ClientPaths[Path]['get'], Init>>;
+) => Promise<ClientResponse<NonNullable<ClientPaths[Path][Method]>, Init>>;
 
 type RequestMethod = <
   Method extends HttpMethod,
@@ -84,8 +87,9 @@ type RequestMethod = <
 ) => Promise<ClientResponse<NonNullable<ClientPaths[Path][Method]>, Init>>;
 
 /** Successes are `application/json`; refusals are RFC 9457 `application/problem+json`, typed as `error`. */
-export type AppsolutelyClient = Omit<Client<ClientPaths, ResponseMedia>, 'GET' | 'request'> & {
-  GET: GetMethod;
+export type AppsolutelyClient = Omit<Client<ClientPaths, ResponseMedia>, Uppercase<HttpMethod> | 'request'> & {
+  [Method in HttpMethod as Uppercase<Method>]: ClientMethod<Method>;
+} & {
   request: RequestMethod;
   /** True when requests are answered from mock data and never reach a server. */
   readonly mock: boolean;

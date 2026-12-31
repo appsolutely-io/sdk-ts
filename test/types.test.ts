@@ -205,6 +205,37 @@ export async function conditionalDataRequiresPresence(): Promise<void> {
     const id: string = product.data.id;
     void id;
   }
+  const memberPath = '/api/v1/app-config/member/ofrep/v1/evaluate/flags';
+  const memberInit = { body: { context: {} } };
+  const publicPath = '/api/v1/app-config/apps/{client_id}/ofrep/v1/evaluate/flags';
+  const publicInit = { params: { path: { client_id: 'app' } }, body: { context: { targetingKey: 'visitor' } } };
+  const member = await client.POST(memberPath, memberInit);
+  const viaRequest = await client.request('post', memberPath, memberInit);
+  const visitor = await client.POST(publicPath, publicInit);
+  const publicRequest = await client.request('post', publicPath, publicInit);
+  if (!member.error) {
+    // @ts-expect-error a conditional member evaluation can return no representation
+    member.data.flags;
+  }
+  if (!visitor.error) {
+    // @ts-expect-error a conditional public evaluation can return no representation
+    visitor.data.flags;
+  }
+  if (!viaRequest.error) {
+    // @ts-expect-error request preserves the member operation's bodyless result
+    viaRequest.data.flags;
+  }
+  if (!publicRequest.error) {
+    // @ts-expect-error request preserves the public operation's bodyless result
+    publicRequest.data.flags;
+  }
+  if (member.data !== undefined) member.data.flags;
+  if (visitor.data !== undefined) visitor.data.flags;
+  const direct = await deletion();
+  if (!direct.error) {
+    const receipt: MemberDeletionAccepted = direct.data;
+    void receipt;
+  }
   const written = await client.request('post', '/api/v1/me/deletion');
   if (!written.error) {
     const receipt: MemberDeletionAccepted = written.data;
