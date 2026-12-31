@@ -377,7 +377,10 @@ for (const [name, edit] of Object.entries<Edit>({
   test(`accepts ${name}`, () => assert.deepEqual(readModel(edited(edit)).reports, []));
 
 refuses('a type list without names', property({ type: [] }), /type: expected/);
-refuses('a repeated name in a type list', property({ type: ['string', 'string', 'integer'] }), /name type: expected/);
+refuses('an internal mixture spelling', property({ type: 'mixed boolean' }), /name type: expected/);
+refuses('a nested type list', property({ type: [['boolean'], 'string'] }), /name type: expected/);
+refuses('a repeated name in a type list', property({ type: ['string', 'string'] }), /name type: duplicate entry/);
+refuses('a repeated null in a type list', property({ type: ['null', 'null'] }), /name type: duplicate entry/);
 refuses(
   'a mixture in an input',
   property({ type: ['string', 'boolean'] }, 'Payload'),
@@ -407,7 +410,50 @@ refuses('an unresolved reference', property(ref('Absent')), /cannot resolve #\/c
 refuses('an inherited component name', property(ref('constructor')), /cannot resolve/);
 refuses('an external reference', property({ $ref: 'other.yaml#/Image' }), /cannot resolve other.yaml/);
 refuses('a reference to another section', property(ref('Id', 'headers')), /cannot resolve/);
+refuses(
+  'a reference to another section even when matching and fallback schema names exist',
+  (doc, submit) => {
+    for (const name of ['', 'undefined', 'Id']) doc.components.schemas[name] = doc.components.schemas.Result;
+    submit.responses[200].content['application/json'].schema = ref('Id', 'headers');
+  },
+  /cannot resolve #\/components\/headers\/Id/,
+);
+refuses(
+  'a percent-encoded component name even when the literal name exists',
+  (doc, submit) => {
+    doc.components.schemas['Checkout%53ession'] = doc.components.schemas.Result;
+    submit.responses[200].content['application/json'].schema = ref('Checkout%53ession');
+  },
+  /cannot resolve #\/components\/schemas\/Checkout%53ession/,
+);
+refuses(
+  'a pointer escape in a component name even when both names exist',
+  (doc, submit) => {
+    doc.components.schemas['A~1B'] = doc.components.schemas.Result;
+    doc.components.schemas['A/B'] = doc.components.schemas.Result;
+    submit.responses[200].content['application/json'].schema = ref('A~1B');
+  },
+  /cannot resolve #\/components\/schemas\/A~1B/,
+);
 refuses('a cyclic reference', property(ref('Result')), /cyclic reference/);
+test('a schema with an unsupported operationId is identified by its component name', () => {
+  const doc = pinned();
+  doc.components.schemas.Member.operationId = 'later';
+  assert.throws(() => readModel(doc), /Member: unsupported operationId/);
+});
+refuses(
+  'a blank operationId at the path instead of the blank label',
+  (_, submit) => (submit.operationId = ' '),
+  /items\/\{id\} post operationId: expected some text/,
+);
+refuses(
+  'a reference with an empty component name even when that name exists',
+  (doc, submit) => {
+    doc.components.schemas[''] = doc.components.schemas.Result;
+    submit.responses[200].content['application/json'].schema = ref('');
+  },
+  /cannot resolve #\/components\/schemas\//,
+);
 refuses(
   'a type beside a reference',
   property({ ...ref('Problem'), type: 'object' }),
@@ -421,6 +467,11 @@ refuses(
 refuses(
   'an unresolved header reference',
   (_, submit) => (submit.responses[200].headers.More = ref('Absent', 'headers')),
+  /More: cannot resolve/,
+);
+refuses(
+  'a header reference given as a list',
+  (_, submit) => (submit.responses[200].headers.More = { $ref: [ref('Id', 'headers').$ref] }),
   /More: cannot resolve/,
 );
 refuses(
@@ -570,7 +621,10 @@ test('an event may hold what an input or an answer may hold, and other shapes ar
   doc.components.parameters.EventId.schema.maxLength = 9;
   assert.deepEqual(readModel(doc).reports, []);
   notice.name = { type: 'string', format: 'iri' };
-  assert.match(readModel(doc).reports.join(), /Notice properties name format: expected/);
+  assert.match(
+    readModel(doc).reports.join(),
+    /Notice properties name format: expected .* \(first used by onChanged requestBody /,
+  );
 });
 
 test('a component is checked once for every role that reaches it', () => {
@@ -580,6 +634,46 @@ test('a component is checked once for every role that reaches it', () => {
   assert.throws(() => readModel(doc), /expected absent or string or integer or boolean or object or array, found/);
   doc.paths['/api/v1/items/{id}'].post.requestBody.content['application/json'].schema = ref('Result');
   assert.doesNotThrow(() => readModel(doc));
+});
+
+for (const [order, status, property, reason] of [
+  [
+    'a body and then an answer',
+    '200',
+    { type: 'object', additionalProperties: false },
+    /additionalProperties: expected/,
+  ],
+  ['an answer and then a body', '', { type: ['string', 'boolean'] }, /type: expected .*found "mixed string"/],
+] as const)
+  test(`a component that is ${order} is refused for its second role`, () => {
+    const doc = fixture();
+    doc.components.schemas.Shared = { type: 'object', properties: { name: property } };
+    const body = { required: true, content: { 'application/json': { schema: ref('Shared') } } };
+    const { parameters } = doc.paths['/api/v1/items/{id}'].post;
+    const only = status ? { parameters, requestBody: body } : { responses: { 200: answer('Shared'), 401: problem() } };
+    doc.paths['/api/v1/first'] = { put: operation('first', only) };
+    assert.deepEqual(readModel(doc).reports, [], 'the first role alone');
+    const other = status ? { responses: { 200: answer('Shared'), 401: problem() } } : { requestBody: body };
+    doc.paths['/api/v1/second'] = { put: operation('second', other) };
+    assert.throws(() => readModel(doc), reason);
+  });
+
+test('a refusal inside a component names the operation that reaches it first, the place and the remedy', () => {
+  const doc = edited((doc) => {
+    doc.components.schemas.Result.properties.inner = ref('Notice');
+    doc.components.schemas.Notice.properties.name.deprecated = true;
+    doc.paths['/api/v1/later'] = { get: operation('later', { responses: { 200: answer(), 401: problem() } }) };
+  });
+  assert.throws(
+    () => readModel(doc),
+    (error: Error) => {
+      const [title, ...lines] = error.message.split('\n');
+      assert.match(title!, /^Unsupported API document\. .*scripts\/lib\/grammar\.ts/);
+      const origin = 'first used by submit responses 200 content application/json schema $ref';
+      assert.deepEqual(lines, [`Notice properties name: unsupported deprecated (${origin})`]);
+      return true;
+    },
+  );
 });
 
 for (const section of ['schemas', 'headers', 'parameters'])

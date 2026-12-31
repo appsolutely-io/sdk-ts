@@ -682,7 +682,7 @@ test('generation refuses a classification that the document no longer uses', asy
 test('generation refuses an unsupported versioned shape and a broken rule', async () => {
   await assert.rejects(
     generate((doc) => (doc.paths['/api/v1/me'].get['x-unknown'] = true)),
-    /Unsupported API document:\ngetMe: unsupported x-unknown$/,
+    /Unsupported API document\. [^\n]*\ngetMe: unsupported x-unknown$/,
   );
   await assert.rejects(
     generate((doc) => delete doc.paths['/api/v1/me'].get.security),

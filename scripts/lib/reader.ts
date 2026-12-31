@@ -22,11 +22,11 @@ export const methods = Object.keys(core.Document.paths.forms[0].closed) as Metho
 const object = (value: unknown): value is Raw => typeof value === 'object' && value !== null && !Array.isArray(value);
 const filled = (value: unknown): value is Raw => object(value) && Object.keys(value).length > 0;
 
-export const primitives: Record<'text' | 'integer' | 'fraction' | 'status', (value: unknown) => boolean> = {
-  text: (value) => typeof value === 'string' && value.trim() !== '',
+export const primitives = {
+  text: (value: unknown): value is string => typeof value === 'string' && value.trim() !== '',
   integer: Number.isSafeInteger,
-  fraction: (value) => typeof value === 'number' && value > 0 && value < 1,
-  status: (value) => typeof value === 'string' && /^[1-5][0-9]{2}$/.test(value),
+  fraction: (value: unknown): boolean => typeof value === 'number' && value > 0 && value < 1,
+  status: (value: unknown): boolean => typeof value === 'string' && /^[1-5][0-9]{2}$/.test(value),
 };
 
 /** Names a form in messages and in the record of forms that occurred. */
@@ -59,6 +59,9 @@ function found(value: unknown): string {
   return object(value) ? `an object with ${Object.keys(value).join(', ') || 'no keys'}` : `${JSON.stringify(value)}`;
 }
 
+const repeats = (values: unknown[]): boolean =>
+  values.some((entry, i) => values.slice(0, i).some((earlier) => isDeepStrictEqual(earlier, entry)));
+
 /** The rows that apply in a scope. An event body may use what an input or an answer may use. */
 function rowsFor(kind: string, scope: Scope): Row[] {
   const table: Record<string, Row> = { ...core, ...event };
@@ -67,11 +70,16 @@ function rowsFor(kind: string, scope: Scope): Row[] {
   return rows.filter((row) => row !== undefined);
 }
 
+const mixturePrefix = 'mixed ';
+
 // Null beside one name only constrains the value. Several other names are a mixture.
-function typeNames(value: unknown): unknown[] {
-  const names = Array.isArray(value) ? value.filter((name) => name !== 'null') : [];
-  if (names.length > 1) return names.map((name) => `mixed ${name}`);
-  return names.length ? names : Array.isArray(value) && value.length ? value : [value];
+function typeNames(value: unknown): unknown[] | null {
+  const names: unknown[] = Array.isArray(value) ? value : [value];
+  if (value === undefined || names.length === 0) return [value];
+  if (!names.every((name): name is string => typeof name === 'string' && !name.startsWith(mixturePrefix))) return null;
+  const nonNull = names.filter((name) => name !== 'null');
+  if (nonNull.length > 1) return nonNull.map((name) => `${mixturePrefix}${name}`);
+  return nonNull.length ? nonNull : names;
 }
 
 /** Reads the document once. Problems on versioned paths refuse it, problems elsewhere are reported. */
@@ -81,12 +89,17 @@ export function readModel(document: unknown): { model: Model; reports: string[];
   const occurred = new Set<string>();
   const parsed = new Map<string, unknown>();
   const active = new Set<string>();
-  const problem = (scope: Scope, message: string) => void (scope === 'core' ? refusals : reports).push(message);
+  // A component is read once, so its problems name the first place outside the components that led there.
+  let origin = '';
+  const problem = (scope: Scope, message: string) =>
+    void (scope === 'core' ? refusals : reports).push(message + origin);
 
   function read(kind: string, value: Raw, place: string, scope: Scope): Raw {
-    const at = primitives.text(value.operationId) ? String(value.operationId) : place;
+    const id = value.operationId;
+    const at = (kind === 'Operation' || kind === 'Event') && primitives.text(id) ? id : place;
     const rows = rowsFor(kind, scope);
     const isSchema = rows.some((row) => Object.hasOwn(row, '$ref'));
+    const types = isSchema ? typeNames(Object.hasOwn(value, 'type') ? value.type : undefined) : [];
     const open: Row = isSchema ? inert : {};
     const known = new Set([...rows, open].flatMap((row) => Object.keys(row)));
     const reference = isSchema && Object.hasOwn(value, '$ref');
@@ -100,27 +113,35 @@ export function readModel(document: unknown): { model: Model; reports: string[];
       const raw = Object.hasOwn(value, key) ? value[key] : undefined;
       const name = open[key] ? '' : `${scope} ${kind}.${key}`;
       let fact: unknown = null;
-      if (!reference || raw !== undefined)
-        for (const part of isSchema && key === 'type' ? typeNames(raw) : [raw])
-          fact = pick(forms, part, `${at} ${key}`, name, scope);
+      if (isSchema && key === 'type' && Array.isArray(raw) && repeats(raw))
+        problem(scope, `${at} type: duplicate entry`);
+      if (!reference || raw !== undefined) {
+        const parts = isSchema && key === 'type' ? types : [raw];
+        if (parts === null) problem(scope, `${at} ${key}: expected type names, found ${found(raw)}`);
+        else for (const part of parts) fact = pick(forms, part, `${at} ${key}`, name, scope);
+      }
       for (const field of fields) if ('fact' in field) facts[field.fact] = fact;
     }
-    if (isSchema && typeNames(value.type).includes('array') && !Object.hasOwn(value, 'items'))
-      problem(scope, `${at}: array without items`);
+    if (types?.includes('array') && !Object.hasOwn(value, 'items')) problem(scope, `${at}: array without items`);
     return facts;
   }
 
   function follow(section: string, kind: string, ref: unknown, at: string, scope: Scope) {
-    const [, name = ''] = new RegExp(`^#/components/${section}/([^/]+)$`).exec(`${ref}`) ?? [];
+    if (typeof ref !== 'string') return problem(scope, `${at}: cannot resolve ${found(ref)}`);
+    const name = new RegExp(`^#/components/${section}/([A-Za-z0-9._-]+)$`).exec(ref)?.[1];
+    if (name === undefined) return problem(scope, `${at}: cannot resolve ${ref}`);
     let target: unknown = document;
     for (const step of ['components', section, name]) target = object(target) ? target[step] : undefined;
     const key = `${scope} ${kind} ${name}`;
     if (!filled(target) || active.has(key))
       return void problem(scope, `${at}: ${active.has(key) ? 'cyclic reference' : 'cannot resolve'} ${ref}`);
     if (!parsed.has(key)) {
+      const outer = origin;
+      origin ||= ` (first used by ${at})`;
       active.add(key);
       parsed.set(key, read(kind, target, name, scope));
       active.delete(key);
+      origin = outer;
     }
     occurred.add(`${section}/${name}`);
     return { component: name, schema: parsed.get(key) };
@@ -133,8 +154,7 @@ export function readModel(document: unknown): { model: Model; reports: string[];
     if (!form) return problem(scope, `${at}: expected ${forms.map(label).join(' or ')}, found ${found(value)}`) ?? null;
     if ('list' in form) {
       const values = value as unknown[];
-      if (values.some((entry, i) => values.slice(0, i).some((earlier) => isDeepStrictEqual(earlier, entry))))
-        problem(scope, `${at}: duplicate entry`);
+      if (repeats(values)) problem(scope, `${at}: duplicate entry`);
       const inner = fitting.flatMap((entry) => ('list' in entry ? entry.list : []));
       return values
         .map((entry, i) => pick(inner, entry, `${at} ${i}`, name && `${name} list`, scope))
@@ -169,7 +189,10 @@ export function readModel(document: unknown): { model: Model; reports: string[];
   }
 
   const root = pick([{ node: 'Document' }], document, 'Document', '', 'core') as Node<'Document'>;
-  if (refusals.length) throw new Error(`Unsupported API document:\n${refusals.join('\n')}`);
+  if (refusals.length)
+    throw new Error(
+      `Unsupported API document. Correct it, or accept the new form in scripts/lib/grammar.ts:\n${refusals.join('\n')}`,
+    );
   // An entry that cannot be read still has a path for the rules on its text.
   const raw = document as { paths: Raw; components: Raw };
   for (const [section, entries] of Object.entries(raw.components))
