@@ -22,6 +22,7 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Changes to operations and types available in `0.1.0-next.0`:
 
 - `getMe`, `listMeEntitlements` and `listMeOrganisations` accept `If-None-Match`, expose `ETag` and `Cache-Control` on 200 and add a bodyless 304. For conditional reads, check `data !== undefined` before using the resource. On 304, reuse the saved representation.
+- A 304 with an empty body that the operation does not document is passed on as it is: `error` is the empty string on every request method. With `Content-Length: 0`, `error` was `undefined` before; without that header it already was the empty string.
 - `listMeOrders` accepts an optional `status` query parameter (`cancelled`, `completed`, `expired`, `paid`, `pending`, `shipped` or `unpaid`). `Order` requires `attempts` and adds optional `payment_methods` and nullable `current_payment`. Include `attempts` in order fixtures. `UserAddress` adds optional nullable `region_code` and `entry_mode`.
 - `MagicLinkPayload.abilities` adds `me-app-config:read`, `me-messages:read`, `me-messages:write`, `me-realtime:read`, `me-sessions:read`, `me-sessions:write` and `reference-data:read-retired`. `MagicLinkTokenPayload` adds an optional nullable `factor`.
 - The 403 responses of `changeMeSubscription` and `resumeMeSubscription` add `email-verification-required`. Both operations and `createMeTrial` can return a nullable `verify_url` on 403.
