@@ -14,7 +14,7 @@ function unsupported(place: string, field: string): never {
   );
 }
 
-function object(value: unknown): value is Node {
+export function object(value: unknown): value is Node {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -176,16 +176,19 @@ const documentFields = (security: Check): Check =>
     ['openapi', 'info', 'servers', 'paths'],
   );
 
+const unreserved = /^[A-Za-z0-9._~-]+$/;
+
 function checkPath(path: string, label: string): void {
   const segments = path.split('/');
   if (segments.shift() !== '') unsupported(label, 'path without a leading slash');
   const names = new Set<string>();
   for (const segment of segments) {
-    const name = /^\{([A-Za-z0-9._~-]+)\}$/.exec(segment)?.[1];
-    if (name) {
+    if (segment.startsWith('{') && segment.endsWith('}')) {
+      const name = segment.slice(1, -1);
+      if (!unreserved.test(name)) unsupported(label, `placeholder segment "${segment}"`);
       if (names.has(name)) unsupported(label, `duplicate placeholder ${name}`);
       names.add(name);
-    } else if (!/^[A-Za-z0-9._~-]+$/.test(segment) || segment === '.' || segment === '..') {
+    } else if (!unreserved.test(segment) || segment === '.' || segment === '..') {
       unsupported(label, `path segment "${segment}"`);
     }
   }
@@ -238,7 +241,7 @@ const requires = choice(
   'realtime',
   'member-sessions',
 );
-const forwardedHeaders = new Set([
+export const forwardedHeaders: ReadonlySet<string> = new Set([
   'accept',
   'accept-language',
   'content-type',
@@ -248,7 +251,7 @@ const forwardedHeaders = new Set([
   'if-unmodified-since',
   'idempotency-key',
 ]);
-const scalar = choice('string', 'integer', 'array', 'boolean', 'object', 'number', 'null');
+const schemaType = choice('string', 'integer', 'array', 'boolean', 'object', 'number', 'null');
 const pathSchema = fields({ type: choice('string'), format: choice('uuid') }, ['type']);
 
 export function validateRoutes(document: OpenAPI3): Set<string> {
@@ -286,7 +289,7 @@ export function validateRoutes(document: OpenAPI3): Set<string> {
     schemaFields(node, place);
   }
   const schemaFields = fields({
-    type: (value, place) => (Array.isArray(value) ? unique(scalar) : scalar)(value, place),
+    type: (value, place) => (Array.isArray(value) ? unique(schemaType) : schemaType)(value, place),
     format: choice('date-time', 'uri', 'uri-reference', 'uuid'),
     description: text,
     'x-aio-sensitive': flag,
@@ -339,8 +342,32 @@ export function validateRoutes(document: OpenAPI3): Set<string> {
   const responses = dictionary((value, place, code) => {
     const node = resolved(value, place);
     response(node, place);
-    if (code === '204' && Object.hasOwn(node, 'content')) unsupported(place, 'content on a 204 response');
+    if (['204', '205', '304'].includes(code) && Object.hasOwn(node, 'content'))
+      unsupported(place, `content on a ${code} response`);
   }, status);
+  // A parameter can reuse a schema already checked for a body, where collections are legal.
+  function scalarParameter(value: unknown, place: string): void {
+    const active = new Set<Node>();
+    const reason =
+      'parameter schema (use scalars with optional null, objects introduce new wire names and arrays are unsupported)';
+    function constrained(entry: unknown, at: string): boolean {
+      const node = resolved(entry, at, true);
+      if (active.has(node)) unsupported(at, 'recursive parameter schema');
+      active.add(node);
+      if ([node.type].flat().some((type) => type === 'object' || type === 'array')) unsupported(at, reason);
+      let bounded = node.type !== undefined || node.const !== undefined || node.enum !== undefined;
+      for (const keyword of ['oneOf', 'anyOf', 'allOf']) {
+        const branches = node[keyword];
+        if (!Array.isArray(branches)) continue;
+        const bounds = branches.map((child, i) => constrained(child, `${at} ${keyword} ${i}`));
+        if (keyword === 'allOf' ? bounds.some(Boolean) : bounds.every(Boolean)) bounded = true;
+      }
+      active.delete(node);
+      return bounded;
+    }
+    if (!constrained(value, place)) unsupported(place, reason);
+    schema(value, place);
+  }
   const parameters = unique(
     (entry, location) => {
       const node = resolved(entry, location);
@@ -353,7 +380,7 @@ export function validateRoutes(document: OpenAPI3): Set<string> {
           description: text,
           required: flag,
           'x-aio-sensitive': flag,
-          schema: path ? (value, at) => pathSchema(resolved(value, at), at) : schema,
+          schema: path ? (value, at) => pathSchema(resolved(value, at), at) : scalarParameter,
         },
         ['name', 'in', 'schema'],
       )(node, place);
@@ -378,22 +405,26 @@ export function validateRoutes(document: OpenAPI3): Set<string> {
     'x-aio-conditional': conditional,
     'x-aio-cursor': cursor,
   });
+  const requiredOperationFields = ['operationId', 'responses'];
   documentFields(security)(document, 'Document');
   for (const [path, entry] of Object.entries(document.paths!)) {
+    if (!versionedPath(path)) {
+      checkPath(path, `Path item ${path}`);
+      continue;
+    }
     const item = resolved(entry, `Path item ${path}`);
     const names = Object.values(item).flatMap((op) =>
       object(op) && typeof op.operationId === 'string' ? [op.operationId] : [],
     );
     const label = `${names.join(', ')} Path item ${path}`;
     checkPath(path, label);
-    if (!versionedPath(path)) continue;
     const rules: Record<string, Check> = { parameters };
     for (const method of indexedMethods) {
       rules[method] = (value) => {
         const request = `${method.toUpperCase()} ${path}`;
         const node = resolved(value, request);
         const id = typeof node.operationId === 'string' && node.operationId.trim() ? node.operationId : request;
-        fields(operationFields(id), ['operationId', 'responses'])(node, id);
+        fields(operationFields(id), requiredOperationFields)(node, id);
       };
     }
     fields(rules)(item, label);
@@ -411,6 +442,10 @@ export function validateRoutes(document: OpenAPI3): Set<string> {
   for (const paths of [document.paths, document.webhooks]) {
     for (const [path, entry] of Object.entries(paths ?? {})) {
       if (paths === document.paths && versionedPath(path)) continue;
+      if (!object(entry)) {
+        reports.add(`${path}: expected a path item object`);
+        continue;
+      }
       const item = resolved(entry, path);
       for (const [key, value] of Object.entries(item)) {
         if (key === 'parameters') {
@@ -421,13 +456,22 @@ export function validateRoutes(document: OpenAPI3): Set<string> {
           reports.add(`${path}: unsupported path item field ${key}`);
           continue;
         }
+        if (!object(value)) {
+          reports.add(`${key} ${path}: expected an operation object`);
+          continue;
+        }
         const node = resolved(value, `${key} ${path}`);
         const id = String(node.operationId ?? `${key} ${path}`);
-        if (node.security !== undefined)
-          list((entry, at) => {
-            map(entry, at);
-            defined(entry as Node, at);
-          }, 0)(node.security, `${id} security`);
+        if (node.security !== undefined) {
+          report(list(map, 0), node.security, `${id} security`);
+          if (Array.isArray(node.security))
+            node.security.forEach((entry, i) => {
+              if (object(entry)) defined(entry, `${id} security ${i}`);
+            });
+        }
+        for (const field of requiredOperationFields) {
+          if (!Object.hasOwn(node, field)) reports.add(`Missing ${field} for ${id} (${key} ${path}).`);
+        }
         const checks = operationFields(id);
         for (const [field, child] of Object.entries(node)) {
           if (field === 'security') continue;

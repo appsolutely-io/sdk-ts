@@ -35,8 +35,14 @@ export async function generatedFiles(text: string): Promise<Map<string, string>>
     throw new Error(`Unused address classifications. Remove them from scripts/lib/addresses.ts:\n${unused.join('\n')}`);
   if (unclassified.length)
     console.info(`Address fields and unsupported shapes outside eligible responses:\n${unclassified.join('\n')}`);
+  const schema = await clientSchema(document).catch((cause: unknown) => {
+    if (!unclassified.length) throw cause;
+    throw new Error(`Cannot generate client types. Check the reported document entries:\n${unclassified.join('\n')}`, {
+      cause,
+    });
+  });
   return new Map([
-    [GENERATED_FILE, await clientSchema(document)],
+    [GENERATED_FILE, schema],
     [
       ROUTES_FILE,
       `${HEADER}export const routes = [\n${routes.map((route) => `    ${JSON.stringify(route)},`).join('\n')}\n] as const;\n`,

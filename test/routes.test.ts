@@ -5,7 +5,8 @@ import type { OpenAPI3, SchemaObject, ReferenceObject } from 'openapi-typescript
 import { stringify } from 'yaml';
 import { parseSpec } from '../scripts/lib/parse.ts';
 import { generatedFiles } from '../scripts/lib/generate.ts';
-import { inventory } from '../scripts/lib/addresses.ts';
+import { forwardedHeaders } from '../scripts/lib/route-shape.ts';
+import { classifications, inventory } from '../scripts/lib/addresses.ts';
 import { routeIndex } from '../scripts/lib/routes.ts';
 import { SPEC_FILE } from '../scripts/lib/spec.ts';
 import { routes } from '../src/generated/routes.ts';
@@ -728,11 +729,13 @@ for (const scope of ['request', 'response']) {
   });
 }
 
-test('refuses content on a referenced 204 response', () => {
-  const { doc, operation } = submission();
-  operation.responses!['204'] = ref('responses/Error');
-  assert.throws(() => routeIndex(doc), /204.*unsupported.*content/);
-});
+for (const code of ['204', '205', '304']) {
+  test(`refuses content on a referenced ${code} response`, () => {
+    const { doc, operation } = submission();
+    operation.responses![code] = ref('responses/Error');
+    assert.throws(() => routeIndex(doc), new RegExp(`${code}.*unsupported.*content`));
+  });
+}
 
 test('nullable arrays need items', () => {
   assert.throws(() => routeIndex(fixture({ type: ['array', 'null'] })), /array without items/);
@@ -791,10 +794,8 @@ test('reports unsupported schemas on methods outside the index', () => {
 for (const field of ['Order.payment_url', 'CheckoutSession.cancel_url']) {
   test(`manual classification ${field} cannot substitute for header metadata`, () => {
     for (const schema of [uri, { type: 'string', description: 'Absolute URL' }]) {
-      assert.throws(
-        () => inventory(document, schema, field, new Set([field]), { name: 'X-Next', description: undefined }),
-        /format: uri.*manual/,
-      );
+      const result = inventory(document, schema, field, new Set([field]), { name: 'X-Next', description: undefined });
+      assert.match(result.unclassified.join('\n'), /metadata.*manual/);
     }
   });
 }
@@ -872,4 +873,453 @@ test('discovery credentials are not valid versioned security schemes', () => {
   const { doc, operation } = submission();
   operation.security = [{ OAuthMemberBearer: [] }];
   assert.throws(() => routeIndex(doc), /security.*unsupported OAuthMemberBearer/);
+});
+
+for (const location of ['query', 'header']) {
+  for (const [kind, collection] of Object.entries({
+    object: { type: 'object', properties: { status: { type: 'string' } } },
+    array: array({ type: 'string' }),
+    nullable: { type: ['null', 'object'] },
+    unconstrained: { description: 'Any value' },
+    implicit: { properties: { status: { type: 'string' } } },
+  })) {
+    for (const composition of ['direct', 'oneOf', 'anyOf', 'allOf']) {
+      test(`rejects ${location} ${kind} through ${composition}`, () => {
+        const { doc, operation } = submission();
+        Object.assign(doc.components!, { schemas: { Wrapped: collection } });
+        const sibling = composition === 'allOf' ? { description: 'Choice' } : { type: 'null' };
+        const schema = composition === 'direct' ? collection : { [composition]: [sibling, ref('schemas/Wrapped')] };
+        Object.assign(operation, { parameters: [...operation.parameters!, { in: location, name: 'choice', schema }] });
+        assert.throws(() => routeIndex(doc), /submit.*choice.*scalar.*object.*array/i);
+      });
+    }
+  }
+  for (const type of ['string', 'boolean', 'integer', 'number']) {
+    test(`accepts nullable ${location} ${type} parameters`, () => {
+      const { doc, operation } = submission();
+      const parameters = [
+        { type },
+        { type: [type, 'null'] },
+        { oneOf: [{ type }, { type: 'null' }] },
+        { anyOf: [{ type: 'null' }, { type }] },
+        { allOf: [{ type }, { description: 'Scalar' }] },
+      ];
+      Object.assign(operation, {
+        parameters: [
+          ...operation.parameters!,
+          ...parameters.map((schema, i) => ({ in: location, name: `value${i}`, schema })),
+        ],
+      });
+      assert.doesNotThrow(() => routeIndex(doc));
+    });
+  }
+}
+
+test('a shared response schema is checked again as a parameter', () => {
+  const { doc, operation } = submission();
+  const shared = ref('schemas/Value');
+  doc.components!.schemas = { Value: { type: 'object' } };
+  doc.paths!['/api/v1/first'] = {
+    get: { operationId: 'first', responses: { 200: { description: 'OK', ...json(shared) } } },
+  };
+  doc.paths = Object.fromEntries(Object.entries(doc.paths!).reverse());
+  Object.assign(operation, { parameters: [...operation.parameters!, { in: 'query', name: 'filter', schema: shared }] });
+  assert.throws(() => routeIndex(doc), /filter.*scalar/);
+});
+
+for (const [name, schema, repair] of [
+  ['X-Next', { type: 'string', format: 'uri-reference' }, /X-Next.*uri-reference/],
+  ['Content-Location', { type: 'string' }, /Content-Location.*format: uri/],
+  ['Location', { type: 'string', format: 'uri-reference' }, /Location.*relative.*absolute/],
+  ['Link', { type: 'string' }, /Link.*RFC 8288/],
+] as const) {
+  test(`address header ${name} gives the repair for ${'format' in schema ? schema.format : 'plain text'}`, () => {
+    const { doc, operation } = submission();
+    operation.responses!['302'] = { description: 'Redirect', headers: { [name]: { schema } } };
+    assert.throws(() => routeIndex(doc), repair);
+  });
+}
+for (const edge of ['not', 'items', 'additionalProperties', 'properties']) {
+  test(`a URI under ${edge} does not describe the header itself`, () => {
+    const { doc } = submission();
+    const nested = edge === 'properties' ? { value: uri } : uri;
+    doc.components!.headers = { Next: { schema: { type: 'string', [edge]: nested } } };
+    const response = routeIndex(doc).routes[0]!.responses['422']!;
+    assert.deepEqual(response.uriHeaders, []);
+  });
+}
+for (const scope of ['backend', 'push', 'outside', 'webhook', 'member', 'public']) {
+  test(`unclassified header on ${scope} operation follows final eligibility`, () => {
+    const { doc, operation } = submission();
+    const header = { description: 'Absolute URL', schema: { type: 'string' } as const };
+    operation.responses!['200'] = { description: 'OK', headers: { 'X-Target': header } };
+    if (scope === 'backend') operation.security = [{ backendClient: [] }];
+    if (scope === 'public') operation.security = [];
+    if (scope === 'push') {
+      operation['x-aio-requires'] = 'realtime';
+      operation.responses!['201'] = { description: 'Created', ...json({ type: 'string', 'x-aio-sensitive': true }) };
+    }
+    if (scope === 'outside') doc.paths = { '/other': { post: operation } };
+    if (scope === 'webhook') {
+      doc.webhooks = { event: { post: operation } };
+      doc.paths = {};
+    }
+    const issue = /submit 200 header X-Target.*format: uri/;
+    if (scope === 'member' || scope === 'public') assert.throws(() => routeIndex(doc), issue);
+    else assert.match(routeIndex(doc).unclassified.join('\n'), issue);
+  });
+}
+for (const section of ['paths', 'webhooks'] as const) {
+  test(`reports unsupported ${section} shapes beyond the version prefix`, () => {
+    const { doc } = submission();
+    doc[section] = {
+      '/other': {
+        post: {
+          operationId: 'notify',
+          responses: {
+            200: { description: 'OK', ...json(Object.assign({ type: 'string' } as const, { unknown: true })) },
+          },
+        },
+      },
+    };
+    assert.match(routeIndex(doc).unclassified.join('\n'), /notify 200.*unknown/);
+  });
+  for (const field of ['operationId', 'responses']) {
+    test(`reports missing ${field} in outside ${section}`, () => {
+      const { doc } = submission();
+      doc[section] = { '/other': { get: {} } };
+      assert.match(routeIndex(doc).unclassified.join('\n'), new RegExp(`Missing ${field}.*get /other`));
+    });
+  }
+  for (const [label, entry, issue] of [
+    ['security requirement', { get: { security: [null] } }, /other.*security 0.*map/],
+    ['path', null, /other.*object/],
+    ['operation', { get: null }, /get .*other.*object/],
+    ['parameter', { parameters: [null], get: {} }, /other.*parameters 0.*object/],
+    ['response', { get: { responses: { 200: null } } }, /other.*200.*object/],
+    [
+      'header',
+      { get: { responses: { 200: { description: 'OK', headers: { 'X-A': null } } } } },
+      /other.*200.*X-A.*object/,
+    ],
+    [
+      'media',
+      { get: { responses: { 200: { description: 'OK', content: { 'application/json': null } } } } },
+      /other.*200.*application\/json.*object/,
+    ],
+    [
+      'property',
+      {
+        get: {
+          responses: {
+            200: { description: 'OK', content: { 'application/json': { schema: { properties: { a: null } } } } },
+          },
+        },
+      },
+      /other.*200.*properties a.*object/,
+    ],
+  ] as const) {
+    test(`reports a null ${label} in outside ${section}`, () => {
+      const { doc } = submission();
+      Object.assign(doc, { [section]: { '/other': entry } });
+      assert.match(routeIndex(doc).unclassified.join('\n'), issue);
+    });
+  }
+}
+
+const expectedHeaders = [
+  'accept',
+  'accept-language',
+  'content-type',
+  'if-none-match',
+  'if-modified-since',
+  'if-match',
+  'if-unmodified-since',
+  'idempotency-key',
+];
+test('the complete forwarding allowlist contains no extra header', () => {
+  assert.deepEqual(forwardedHeaders, new Set(expectedHeaders));
+});
+for (const name of expectedHeaders) {
+  test(`accepts required forwarding header ${name}`, () => {
+    const { doc, operation } = submission();
+    operation.parameters!.push({ in: 'header', name: name.toUpperCase(), required: true, schema: { type: 'string' } });
+    assert.doesNotThrow(() => routeIndex(doc));
+  });
+}
+for (const kind of ['literal', 'placeholder']) {
+  test(`only unreserved path characters in a ${kind}`, () => {
+    const allowed = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+    const { doc } = submission();
+    for (let code = 0; code <= 255; code++) {
+      const char = String.fromCharCode(code);
+      const name = `a${char}b`;
+      if (char === '/' && kind === 'literal') continue;
+      const item = pathItem('lookup', name);
+      doc.paths = kind === 'literal' ? { [`/api/v1/${name}`]: { get: item.get } } : { [`/api/v1/{${name}}`]: item };
+      if (allowed.includes(char)) assert.doesNotThrow(() => routeIndex(doc), `code ${code}`);
+      else assert.throws(() => routeIndex(doc), /segment/, `code ${code}`);
+    }
+  });
+}
+
+test('one declaration cannot substitute a different placeholder', () => {
+  const { doc } = submission();
+  doc.paths = { '/api/v1/{x}': pathItem('lookup', 'y') };
+  assert.throws(() => routeIndex(doc), /path parameters/);
+});
+for (const edge of ['oneOf', 'anyOf', 'allOf', 'not', 'items', 'additionalProperties']) {
+  test(`sensitive request header schema under ${edge} stays visible`, () => {
+    const { doc, operation } = submission();
+    const marker = { 'x-aio-sensitive': true };
+    const child = ['oneOf', 'anyOf', 'allOf'].includes(edge) ? [{ type: 'string' }, marker] : marker;
+    const header = { in: 'header', name: 'Accept', schema: { type: 'string', [edge]: child } } as const;
+    operation.parameters!.push(header);
+    assert.deepEqual(routeIndex(doc).routes[0]?.sensitiveHeaders, ['Accept']);
+  });
+}
+
+test('invalid outside nodes give a document location when client generation cannot continue', async () => {
+  const doc = structuredClone(document);
+  Object.assign(doc.paths!, { '/other': { get: null } });
+  await assert.rejects(generatedFiles(stringify(doc)), (error: Error) => {
+    assert.equal(error.constructor, Error);
+    assert.match(error.message, /get \/other.*object/);
+    return true;
+  });
+});
+
+for (const [name, schema] of Object.entries({
+  constant: { const: 'one' },
+  enumeration: { enum: ['one', null] },
+  referenced: { oneOf: [{ type: 'integer' }, { type: 'null' }] },
+})) {
+  test(`parameter scalar domain from ${name}`, () => {
+    const { doc, operation } = submission();
+    Object.assign(doc.components!, { schemas: { Value: schema } });
+    Object.assign(operation, {
+      parameters: [...operation.parameters!, { name: 'value', in: 'query', schema: ref('schemas/Value') }],
+    });
+    assert.doesNotThrow(() => routeIndex(doc));
+  });
+}
+
+test('a recursive parameter cannot establish a scalar domain', () => {
+  const { doc, operation } = submission();
+  const shared = ref('schemas/Recursive');
+  doc.components!.schemas = { Recursive: { type: 'number', oneOf: [shared, { type: 'number' }] } };
+  Object.assign(operation, { parameters: [...operation.parameters!, { name: 'choice', in: 'query', schema: shared }] });
+  assert.throws(() => routeIndex(doc), /choice.*recursive parameter/);
+});
+
+for (const method of ['get', 'post', 'delete', 'patch', 'put', 'options', 'head', 'trace']) {
+  test(`recognizes the ${method} method outside the version prefix`, () => {
+    const { doc } = submission();
+    doc.paths = {
+      '/other': { [method]: { operationId: 'read', responses: { 200: { description: 'OK', ...json(uri) } } } },
+    };
+    const issues = routeIndex(doc).unclassified;
+    assert.deepEqual(issues, ['read 200: read 200']);
+  });
+}
+for (const name of [
+  'analytics',
+  'messaging',
+  'app-config',
+  'app-strings',
+  'analytics-relay',
+  'member-accounts',
+  'realtime',
+  'member-sessions',
+]) {
+  test(`accepts requirement ${name}`, () => {
+    const { doc, operation } = submission();
+    operation['x-aio-requires'] = name;
+    assert.doesNotThrow(() => routeIndex(doc));
+  });
+}
+for (const value of ['string', 'integer', 'boolean', 'object', 'array', 'number', 'null']) {
+  test(`accepts schema type ${value}`, () => {
+    const doc = fixture({ type: 'string' });
+    const schema = value === 'array' ? { type: value, items: { type: 'number' } } : { type: value };
+    Object.assign(doc.components!.responses!.Error!, { content: { 'application/json': { schema } } });
+    assert.doesNotThrow(() => routeIndex(doc));
+  });
+}
+for (const format of ['date-time', 'uri', 'uri-reference', 'uuid']) {
+  test(`recognizes schema format ${format}`, () => {
+    const doc = fixture({ type: 'string', format });
+    doc.security = [{ backendClient: [] }];
+    const result = routeIndex(doc);
+    assert.equal(
+      result.unclassified.some((issue) => issue.startsWith('submit 422:')),
+      format === 'uri' || format === 'uri-reference',
+    );
+  });
+}
+for (const media of ['application/json', 'application/problem+json', 'application/x-www-form-urlencoded']) {
+  test(`accepts media type ${media}`, () => {
+    const { doc, operation } = submission();
+    operation.requestBody = { content: { [media]: { schema: { type: 'string' } } } };
+    assert.deepEqual(routeIndex(doc).routes[0]?.media, [media]);
+  });
+}
+for (const [input, reason] of [
+  [null, /scopes/],
+  ['scope', /scopes/],
+] as const) {
+  test(`bearer scopes must be a list for ${input}`, () => {
+    const { doc } = submission();
+    Object.assign(doc, { security: [{ bearerAuth: input }] });
+    assert.throws(() => routeIndex(doc), reason);
+  });
+}
+for (const [code, valid] of Object.entries({
+  '100': true,
+  '299': true,
+  '305': true,
+  '400': true,
+  '599': true,
+  '099': false,
+  '600': false,
+  '20': false,
+  '2000': false,
+  '2A0': false,
+  '20A': false,
+})) {
+  test(`status syntax for ${code}`, () => {
+    const { doc, operation } = submission();
+    operation.responses = { [code]: { description: 'Answer' } };
+    if (valid) assert.doesNotThrow(() => routeIndex(doc));
+    else assert.throws(() => routeIndex(doc), /HTTP status/);
+  });
+}
+
+test('the address classification inventory matches the reviewed destinations', () => {
+  const nonPages = [
+    'CheckoutSession.success_url',
+    'CheckoutSession.cancel_url',
+    'PortalSession.return_url',
+    'Problem.type',
+    'RealtimePollingConnection.events_url',
+    'RealtimeHubConnection.url',
+    'RealtimeHubToken.url',
+    'OfrepEventStream.url',
+    'OfrepEventStream.endpoint.origin',
+  ];
+  const pages = [
+    'Order.payment_url',
+    'CheckoutSession.url',
+    'BillingEntry.url',
+    'PortalSession.url',
+    'OrganisationBillingOperation.confirmation_url',
+    'MemberSubscription.manage_url',
+    'SubscriptionSource.manage_url',
+    'MemberDeletionStatus.cancel_url',
+    'MemberDeletionAccepted.cancel_url',
+    'DeletionBlocker.resolve_url',
+    'Announcement.link',
+    'InboxMessage.link',
+    'ApiVersion.documentation',
+    'ApiVersion.successor',
+    'createMeCheckoutSession 409.payment_url',
+    'createMeCheckoutSession 409.manage_url',
+    'intentsMeStorePurchase 409.payment_url',
+    'createMeDeletion 403.verify_url',
+    'createMeTrial 403.verify_url',
+    'deleteMeSession 403.verify_url',
+    'end-othersMeSession 403.verify_url',
+    'changeMeSubscription 403.verify_url',
+    'resumeMeSubscription 403.verify_url',
+  ];
+  const reviewed = [...pages, ...nonPages];
+  assert.deepEqual(classifications(), new Set(reviewed));
+  for (const location of reviewed) {
+    const result = inventory(document, uri, location, new Set());
+    assert.deepEqual(result.unclassified, [], location);
+    assert.equal(result.page, !nonPages.includes(location), location);
+  }
+});
+
+for (const [key, pointer] of [
+  ['item/name', 'item~1name'],
+  ['item~name', 'item~0name'],
+  ['item name', 'item%20name'],
+] as const) {
+  test(`resolves the encoded reference ${pointer}`, () => {
+    const doc = fixture(ref(`schemas/${pointer}`));
+    doc.components!.schemas = { [key]: { type: 'string' } };
+    assert.doesNotThrow(() => routeIndex(doc));
+  });
+}
+for (const [name, scheme] of Object.entries({
+  formEntryBearer: 'bearer',
+  OAuthClientBasic: 'basic',
+  OAuthMemberBearer: 'bearer',
+})) {
+  test(`requires the declared scheme for ${name}`, () => {
+    const { doc } = submission();
+    Object.assign(doc.components!.securitySchemes![name]!, { scheme: scheme === 'basic' ? 'bearer' : 'basic' });
+    assert.throws(() => routeIndex(doc), new RegExp(`${name}.*scheme`));
+  });
+}
+for (const kind of ['page', 'sequence']) {
+  test(`accepts ${kind} cursor metadata`, () => {
+    const { doc, operation } = submission();
+    operation['x-aio-cursor'] = {
+      kind,
+      request: 'q',
+      response: 'page',
+      end: 'empty',
+      restart: { status: 409, type: 'restart' },
+    };
+    assert.doesNotThrow(() => routeIndex(doc));
+  });
+}
+for (const method of ['get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'trace']) {
+  test(`versioned method policy for ${method}`, () => {
+    const { doc } = submission();
+    doc.paths = { '/api/v1': { [method]: { operationId: 'read', responses: { 200: { description: 'OK' } } } } };
+    if (['options', 'head', 'trace'].includes(method))
+      assert.throws(() => routeIndex(doc), new RegExp(`unsupported ${method}`));
+    else
+      assert.deepEqual(
+        routeIndex(doc).routes.map((r) => r.method),
+        [method.toUpperCase()],
+      );
+  });
+}
+for (const scope of ['body', 'header']) {
+  test(`a sensitive realtime ${scope} does not turn a backend operation into push`, () => {
+    const { doc, operation } = submission();
+    operation.security = [{ backendClient: [] }];
+    operation['x-aio-requires'] = 'realtime';
+    const schema = { type: 'string', 'x-aio-sensitive': true } as const;
+    operation.responses!['200'] = {
+      description: 'OK',
+      ...(scope === 'body' ? json(schema) : { headers: { 'X-Next': { schema } } }),
+    };
+    assert.equal(routeIndex(doc).routes[0]?.access, 'backend');
+  });
+}
+test('a sensitive field outside realtime preserves member access', () => {
+  const { doc, operation } = submission();
+  operation.responses!['200'] = { description: 'OK', ...json({ type: 'string', 'x-aio-sensitive': true }) };
+  assert.equal(routeIndex(doc).routes[0]?.access, 'member');
+});
+test('a sensitive parameter declaration marks a plain header', () => {
+  const { doc, operation } = submission();
+  operation.parameters!.push({ in: 'header', name: 'Accept', schema: { type: 'string' }, 'x-aio-sensitive': true });
+  assert.deepEqual(routeIndex(doc).routes[0]?.sensitiveHeaders, ['Accept']);
+});
+test('a value with a nested URI reference still has no header URI format', () => {
+  const { doc } = submission();
+  doc.components!.schemas = { Address: uri };
+  doc.components!.headers = { Next: { schema: array({ type: 'string', anyOf: [ref('schemas/Address')] }) } };
+  assert.deepEqual(routeIndex(doc).routes[0]?.responses['422']?.uriHeaders, []);
+});
+test('an empty placeholder has no parameter name', () => {
+  const { doc } = submission();
+  doc.paths = { '/api/v1/{}': { get: pathItem('lookup', 'x').get } };
+  assert.throws(() => routeIndex(doc), /placeholder segment/);
 });

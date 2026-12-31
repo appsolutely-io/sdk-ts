@@ -9,7 +9,7 @@ import type {
 } from 'openapi-typescript';
 import { classifications, inventory } from './addresses.ts';
 import { operations } from './operations.ts';
-import { resolve, validateRoutes, versionedPath } from './route-shape.ts';
+import { object, resolve, validateRoutes, versionedPath } from './route-shape.ts';
 
 type Access = 'backend' | 'push' | 'member' | 'public';
 interface Route {
@@ -41,13 +41,21 @@ function checkTemplate(route: Route, templates: Map<string, string>): void {
   templates.set(key, route.id);
 }
 
-function headerMetadata(document: OpenAPI3, response: ResponseObject, location: string, unused: Set<string>) {
+function headerMetadata(
+  document: OpenAPI3,
+  response: ResponseObject,
+  location: string,
+  unused: Set<string>,
+  issues: string[],
+) {
   const uriHeaders: string[] = [];
   const sensitiveHeaders: string[] = [];
   for (const [name, value] of Object.entries(response.headers ?? {})) {
+    if (!object(value)) continue;
     const place = `${location} header ${name}`;
     const header = resolve<HeaderObject>(document, value, place);
     const fields = inventory(document, header.schema, place, unused, { name, description: header.description });
+    issues.push(...fields.unclassified);
     if (fields.uri) uriHeaders.push(name);
     if (header['x-aio-sensitive'] === true || fields.sensitive) sensitiveHeaders.push(name);
   }
@@ -79,9 +87,11 @@ export function routeIndex(document: OpenAPI3): { routes: Route[]; unclassified:
       if (versioned && ids.has(id))
         throw new Error(`Refusing duplicate operationId for ${method} ${path}. Give ${id} a unique name.`);
       if (versioned) ids.add(id);
-      const body =
-        operation.requestBody && resolve<RequestBodyObject>(document, operation.requestBody, `${id} request body`);
+      const body = object(operation.requestBody)
+        ? resolve<RequestBodyObject>(document, operation.requestBody, `${id} request body`)
+        : undefined;
       for (const entry of Object.values(body?.content ?? {})) {
+        if (!object(entry)) continue;
         const media = resolve<MediaTypeObject>(document, entry, `${id} input`);
         for (const field of inventory(document, media.schema, `${id} input`, unused).unclassified)
           unclassified.add(`${id} input: ${field}`);
@@ -93,7 +103,7 @@ export function routeIndex(document: OpenAPI3): { routes: Route[]; unclassified:
         parameters: {},
         query: [],
         media: Object.keys(body?.content ?? {}),
-        access: accessFor(document, operation),
+        access: versioned ? accessFor(document, operation) : 'backend',
         page: false,
         responses: {},
       };
@@ -115,13 +125,15 @@ export function routeIndex(document: OpenAPI3): { routes: Route[]; unclassified:
       const issues: string[] = [];
       for (const [status, value] of Object.entries(operation.responses ?? {})) {
         const location = `${id} ${status}`;
+        if (!object(value)) continue;
         const response = resolve<ResponseObject>(document, value, location);
         const headers = Object.keys(response.headers ?? {});
-        const metadata = headerMetadata(document, response, location, unused);
+        const metadata = headerMetadata(document, response, location, unused, issues);
         let sensitive = Boolean(metadata.sensitiveHeaders?.length);
         const content = Object.values(response.content ?? {});
         route.responses[status] = { content: content.length > 0, headers, ...metadata };
         for (const entry of content) {
+          if (!object(entry)) continue;
           const fields = inventory(
             document,
             resolve<MediaTypeObject>(document, entry, location).schema,
@@ -147,7 +159,7 @@ export function routeIndex(document: OpenAPI3): { routes: Route[]; unclassified:
   }
   if (failures.size)
     throw new Error(
-      `Unclassified address fields in responses. In scripts/lib/addresses.ts use pages for page destinations and nonPages for other addresses:\n${[...failures].join('\n')}`,
+      `Unclassified address fields in responses. For body fields in scripts/lib/addresses.ts use pages for page destinations and nonPages for other addresses:\n${[...failures].join('\n')}`,
     );
   return { routes, unclassified: [...unclassified].sort(), unused: [...unused].sort() };
 }
