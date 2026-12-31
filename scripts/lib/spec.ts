@@ -24,6 +24,7 @@ export const AIO_DEFAULT_BRANCH = 'master';
 export const PACKAGE_FILE = fileURLToPath(new URL('package.json', root));
 export const SPEC_FILE = fileURLToPath(new URL('spec/openapi.yaml', root));
 export const GENERATED_FILE = fileURLToPath(new URL('src/generated/schema.ts', root));
+export const ROUTES_FILE = fileURLToPath(new URL('src/generated/routes.ts', root));
 export const DIST_DIRECTORY = fileURLToPath(new URL('dist', root));
 
 /** A final aio release; pre-releases never name the install a published client matches. */

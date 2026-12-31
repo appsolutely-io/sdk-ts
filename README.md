@@ -52,7 +52,7 @@ The client is [openapi-fetch](https://openapi-ts.dev/openapi-fetch/), whose docu
 
 ## Inbox, realtime and conditional reads
 
-The generated Site API types include public/member announcements, account deletion, inbox messages and changes, message preferences, realtime transport metadata, order payment-method switching and the backend's member-message delivery. Address reference-data reads expose countries, areas, formats and postal codes. The Administrator API remains outside this client.
+The generated Site API types include form entries, analytics and consent, flag evaluations, distribution strings, member sessions, public/member announcements, account deletion, inbox messages and changes, message preferences, realtime transport metadata, order payment-method switching and the backend's member-message delivery. Address reference-data reads expose countries, areas, formats and postal codes. The Administrator API remains outside this client.
 
 Pass an inbox change feed's opaque cursor unchanged, and send the observed string `through_sequence` when marking the inbox read. Realtime polling requires `after`; the caller owns polling, reconnection, cursor recovery and refetching resources after hints. Preference writes contain only the choices being changed. A deletion request returns its acceptance receipt; it does not automate the interactive account-deletion flow.
 
@@ -72,7 +72,7 @@ if (answer.response.status === 304) {
 }
 ```
 
-For operations documenting 304, `GET` and `request('get', ...)` return the original 304 Response with neither `data` nor `error`, consistent with [RFC 9110 conditional requests](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2). The public result type includes the bodyless branch for operations documenting 304, so checking only `error` does not narrow `data` to a representation; check `data !== undefined` before reading it. Operations without a documented 304 and non-GET writes retain their existing response inference. An undeclared 304 has the transport's empty-string `error` on every request method, including when its headers declare `Content-Length: 0`; it is not a problem document or a cached representation. Other responses retain their existing runtime behavior. Mock mode still covers only its bundled sample operations; these new operations need caller-provided mock answers.
+For operations documenting 304, all method shortcuts (including `POST`) and `request` return the original 304 Response with neither `data` nor `error`, consistent with [RFC 9110 conditional requests](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2). The public result type includes the bodyless branch for operations documenting 304, so checking only `error` does not narrow `data` to a representation; check `data !== undefined` before reading it. Operations without a documented 304 retain their existing response inference. An undeclared 304 has the transport's empty-string `error` on every request method, including when its headers declare `Content-Length: 0`; it is not a problem document or a cached representation. Other responses retain their existing runtime behavior. Mock mode still covers only its bundled sample operations; these new operations need caller-provided mock answers.
 
 ## Mock mode
 
@@ -123,13 +123,13 @@ OAuth token request types require `refresh_token` for the refresh grant, `code`,
   "spec": {
     "path": "docs/api/openapi.yaml",
     "tag": null,
-    "commit": "efbdc4df48ecc711109c5e565a4bfdc8182d5e12",
-    "sha256": "df3fd9f13fd5efb844f760110221cf1d65fca96c8de58a4c5ae54513fe362771"
+    "commit": "73315f8e61f0819571fddd9808b87bd13e99aee5",
+    "sha256": "d7bdf31cafb42fa50e3a2f8827e4c93061274657ee80dc107378b0b144a780aa"
   }
 }
 ```
 
-This pre-release is a typed client for aio at commit `efbdc4df4` on its default branch, which no aio release contains yet (`tag` is null); it does not run or claim the aio SDK conformance suite. Use an install running that aio commit or a newer one. It exposes typed HTTP operations; retry scheduling, cursor recovery, sign-in sessions, credential storage and application flows remain the caller's responsibility. While aio is below 1.0.0, minor releases may remove operations or change their shapes, even when the API path stays at v1. Check the release's breaking changes before upgrading an install. The package's own version follows its own semver; the document pin names the contract it matches. A final version requires a pin at a final aio release; a pre-release may pin a commit on aio's default branch.
+This pre-release is a typed client for aio at commit `73315f8e6` on its default branch (`tag` is null); it does not run or claim the aio SDK conformance suite. Use an install running that aio commit or a newer one. It exposes typed HTTP operations; retry scheduling, cursor recovery, sign-in sessions, credential storage and application flows remain the caller's responsibility. While aio is below 1.0.0, minor releases may remove operations or change their shapes, even when the API path stays at v1. Check the release's breaking changes before upgrading an install. The package's own version follows its own semver; the document pin names the contract it matches. A final version requires a pin at a final aio release; a pre-release may pin a commit on aio's default branch.
 
 ## Develop
 
@@ -142,17 +142,36 @@ pnpm verify
 
 | Script                                       | What it does                                                                                                                                                                                                                                                                           |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm verify`                                | Everything below short of the contract test: formatting, the document, the generated types, the type checks, the tests and the consumer check.                                                                                                                                         |
+| `pnpm verify`                                | Everything below short of the contract test: formatting, the document, the generated files, the type checks, the tests and the consumer check.                                                                                                                                         |
 | `pnpm spec:pin --aio <checkout> --ref <tag>` | Copies `docs/api/openapi.yaml` from a local aio checkout at a release tag, or at a commit on aio's `master` (the checkout needs `origin/master`), into `spec/openapi.yaml` and records the pin in `package.json`.                                                                      |
 | `pnpm check:spec`                            | Validates the pinned document against the OpenAPI 3.1 schema and checks it is the one the pin records.                                                                                                                                                                                 |
-| `pnpm generate` / `pnpm check:generated`     | Writes the types and runtime keyed-operation registry in `src/generated/schema.ts` from the pinned document, or fails when the committed file is not what it generates.                                                                                                                |
+| `pnpm generate` / `pnpm check:generated`     | Writes the client types and runtime registries in `src/generated/schema.ts` and the internal route index in `src/generated/routes.ts` from the pinned document, or checks both outputs for drift.                                                                                      |
 | `pnpm typecheck`                             | Type-checks the sources, scripts and tests, including the compile-time assertions in `test/types.test.ts`.                                                                                                                                                                             |
 | `pnpm test`                                  | Unit tests.                                                                                                                                                                                                                                                                            |
 | `pnpm test:contract`                         | Checks a running install serves every operation the pinned document describes, then round-trips a read and a write. Set `APPSOLUTELY_CONTRACT_BASE_URL` and `APPSOLUTELY_CONTRACT_TOKEN` (a member's access token with `me:read` and `me:write`); it files one address and deletes it. |
 | `pnpm check:consumer`                        | Packs the package, installs it into a fresh project, type-checks a consumer under several TypeScript versions and module resolutions, and runs a request through the installed client.                                                                                                 |
-| `pnpm check:publishable`                     | Refuses a publish of a final version whose pin names no final aio release, and any publish whose document or generated types are stale, or whose built files carry vocabulary the client must not.                                                                                     |
+| `pnpm check:publishable`                     | Refuses a publish of a final version whose pin names no final aio release, and any publish whose document or generated files are stale, or whose built files carry vocabulary the client must not.                                                                                     |
 
-`src/generated/` is never edited by hand. To follow a new aio document, repin and regenerate.
+`src/generated/` is never edited by hand. To follow a new aio document, repin and regenerate. The internal index covers `/api/v1` and its descendants. Generation rejects unclassified address fields reachable in public or member responses and reports those confined to other operations, inputs or webhooks. Classify body addresses in `scripts/lib/addresses.ts` under `pages` for page destinations or `nonPages` for other addresses. Remove classifications that the document no longer uses. A field holds an address when its format is `uri`, when the last word of its name is `url`, `uri`, `link` or `href` (singular or plural, in any case), or when its description contains the word URL. Words are split at characters other than letters and digits, and at the capitals of camelCase (`cover_url`, `nextUrl`, `HTMLUrl`). A name without such a boundary, like `coverurl` or `APIURL`, needs the format or the description. An address in an answer header is refused, because the index cannot rewrite it, and neither list accepts headers. Neither package exports the index.
+
+The generator reads the document once, through the table in `scripts/lib/grammar.ts`. The table is the supported subset of [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html): for each field it lists the accepted forms and either the fact that the index, the address checks or the client lists use, or the reason why none of them depends on the field. An unknown field or form in the shared parts of the document or on a versioned path stops generation. On other paths and in webhooks it appears in the generation report. A component counts as part of each path or webhook that refers to it. Constraints such as `enum`, `maxLength` or `default` may stand on any schema. Every other form must occur in the pinned document, so `pnpm test` also fails when a new document stops using one: remove that form from the table.
+
+To accept a new form, add it to its row. A new field takes a new entry there, and `absent` stands beside its forms unless every object of that row has the field. A path operation can add any response status from 100 to 599 without a table entry. For a new webhook response status, add it to the `Event` row. Give the form a fact when forwarding depends on it, and use that fact in `scripts/lib/routes.ts`, `scripts/lib/addresses.ts` or `scripts/lib/rules.ts`, which see only the facts and never the document. Add a member or an address format to a schema row only after checking that `inventory` in `scripts/lib/addresses.ts` still visits every nested schema.
+
+`scripts/lib/rules.ts` holds the rules that join several fields or read the text of a path:
+
+- Paths start with a slash. Literal segments use ASCII letters, digits and `-._~`, excluding `.` and `..`. Each placeholder occupies a whole segment and occurs once. Another version than `/api/v1`, or a prefix that could be mistaken for it, is refused.
+- A placeholder is not named `__proto__`, which no key of the generated index can hold.
+- An `operationId` and, for each method, a path template occur once. Path parameters match the placeholders. Parameters are unique by location and name (case-insensitive for headers), and a required header must be one that a backend forwards.
+- An operation is public when it has no `security`. It must then declare no 401, and an operation with `security` must declare one, so that a lost `security` cannot open an operation.
+- A path with a `realtime` segment declares `x-aio-requires: realtime`, and no other path does.
+- Header names are [HTTP tokens](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.2), so none starts or ends with a space. Answer header names are unique in any case. Responses with status 204, 205 or 304 omit `content`.
+
+The rules on paths stop generation for every path. Of the others, those on header names, repeated parameters and `content` are reported for operations outside `/api/v1`, and the rest do not apply there.
+
+The generator and validator read a single [YAML 1.2](https://yaml.org/spec/1.2.2/) document. Use string keys or canonical decimal integers. Keys must be unique after conversion to strings. Merge keys, anchors, aliases, explicit tags and `__proto__` keys are rejected before conversion to JavaScript objects.
+
+A sensitive body field in a successful realtime response excludes the operation from forwarding. The internal route index is excluded from the published package. `pnpm check:generated` also reports unexpected `.ts` files in `src/generated/`.
 
 ## Release
 

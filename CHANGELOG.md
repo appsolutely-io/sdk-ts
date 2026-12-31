@@ -10,8 +10,8 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The Release workflow now publishes both packages under `next` for pre-releases and `latest` for final versions. It checks numeric pre-release ordering even when retrying a recorded version.
-- Generate the complete Site API surface at aio commit `efbdc4df4`, including announcements, account deletion, member inbox and changes, message preferences, realtime transport metadata, order payment-method switching, backend member-message delivery and address reference data. The pin remains untagged (`tag: null`); package versions are unchanged.
-- Opt-in conditional reads through documented `If-None-Match` headers. `GET` and `request('get', ...)` return a bodyless 304 with the original Response and neither data nor error; callers retain their saved representation and inspect the status.
+- Update the untagged aio development pin to `73315f8e6`. The client retains all 132 operations from `0.1.0-next.0` and adds 40 for announcements, account deletion, member inbox and changes, message preferences, realtime transport metadata, order payment-method switching, backend member-message delivery, address reference data, form entries, analytics and consent, public and member flag evaluation, distribution strings and member sessions. New operations with a required `Idempotency-Key` receive automatic keys. Conditional reads with a documented 304 return a bodyless response.
+- Opt-in conditional reads through documented `If-None-Match` headers. Every method shortcut and `request` preserve a documented 304 with the original Response and neither data nor error. This includes bulk flag evaluation via `POST`. Callers retain their saved representation and inspect the status.
 
 ### Fixed
 
@@ -19,9 +19,16 @@ and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Compatibility
 
-- The regenerated `Order` type requires `attempts`; order fixtures must provide it. The bundled order answers now include empty attempt lists. Order payment methods and current-payment references, address region/entry fields and the payment-method-switched event are typed from the adopted document.
-- Newly documented required inputs remain mandatory in the public types: the inbox change cursor, read-all's string `through_sequence`, realtime polling's `after`, preference choices and the payment method when switching an order. The client supplies documented idempotency keys unless the caller passes one; no runtime retry, realtime connection or deletion-flow orchestration is added.
-- Ordinary responses keep their runtime behavior. An undeclared 304 consistently retains the transport's empty-string error on every request method, including when `Content-Length: 0` suppresses body parsing. A documented conditional 304 is no longer exposed as an empty error string by the underlying HTTP client. Public GET/request results for operations documenting 304 include a bodyless branch; checking only `error` is insufficient to read a resource, so callers must check `data !== undefined`. Other operations retain their response inference, including `parseAs`. The Administrator API is still outside this package's scope, and bundled mock coverage remains partial.
+Changes to operations and types available in `0.1.0-next.0`:
+
+- `getMe`, `listMeEntitlements` and `listMeOrganisations` accept `If-None-Match`, expose `ETag` and `Cache-Control` on 200 and add a bodyless 304. For conditional reads, check `data !== undefined` before using the resource. On 304, reuse the saved representation.
+- A 304 with an empty body that the operation does not document is passed on as it is: `error` is the empty string on every request method. With `Content-Length: 0`, `error` was `undefined` before; without that header it already was the empty string, except on `HEAD`, where it was `undefined` too.
+- `listMeOrders` accepts an optional `status` query parameter (`cancelled`, `completed`, `expired`, `paid`, `pending`, `shipped` or `unpaid`). `Order` requires `attempts` and adds optional `payment_methods` and nullable `current_payment`. Include `attempts` in order fixtures. `UserAddress` adds optional nullable `region_code` and `entry_mode`.
+- `MagicLinkPayload.abilities` adds `me-app-config:read`, `me-messages:read`, `me-messages:write`, `me-realtime:read`, `me-sessions:read`, `me-sessions:write` and `reference-data:read-retired`. `MagicLinkTokenPayload` adds an optional nullable `factor`.
+- The 403 responses of `changeMeSubscription` and `resumeMeSubscription` add `email-verification-required`. Both operations and `createMeTrial` can return a nullable `verify_url` on 403.
+- The 403 types of `disableWebhookEndpoint`, `enableWebhookEndpoint`, `startWebhookEndpoints.secretRotation`, `cancelWebhookEndpoints.secretRotation`, `completeWebhookEndpoints.secretRotation` and `test-deliveriesWebhookEndpoint` drop `forbidden`. The start operation also drops the 403 `Idempotent-Replayed` header. Update exhaustive error handling accordingly.
+- `getOpenIdConfiguration`, `getOpenIdSigningKeys`, `getOAuthUserInfo`, `requestDeviceAuthorization`, `exchangeOAuthToken` and `revokeOAuthToken` declare a bodyless 404 when OpenID Connect is off. The last three also declare 405.
+- `StoreBackendWebhookEndpointPayload.event_types` adds `order.payment_method_switched`. `OrderCancelledEvent`, `OrderCompletedEvent`, `OrderExpiredEvent`, `OrderPaymentArrivedLateEvent`, `OrderRevivedEvent`, `OrderShippedEvent` and `OrderStatusUpdatedEvent` now use dedicated data types. These types and `OrderPaidEventData`, `OrderRefundedEventData`, `PaymentRefundedEventData` and `PaymentReversedEventData` add an optional `owner_erased` flag.
 
 ## [0.1.0-next.0] - 2026-11-06
 

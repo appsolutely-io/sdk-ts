@@ -1,11 +1,11 @@
 import { Validator } from '@seriousme/openapi-schema-validator';
-import { parse } from 'yaml';
+import { parseSpec } from './parse.ts';
 
 /** Problems a standard OpenAPI 3.1 schema validator finds in the document; empty when it is valid. */
 export async function validateDocument(text: string): Promise<string[]> {
   let document: unknown;
   try {
-    document = parse(text);
+    document = parseSpec(text);
   } catch (error) {
     return [`not YAML: ${(error as Error).message}`];
   }

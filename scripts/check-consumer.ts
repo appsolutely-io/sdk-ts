@@ -18,6 +18,8 @@ const packageName = readManifest().name;
 const aliasName = String(readAliasManifest().name);
 
 const consumerSource = `import { createClient, type Product } from '${packageName}';
+// @ts-expect-error the internal route index must also stay out of type-only exports
+import type { routes } from '${packageName}';
 
 type IsAny<T> = 0 extends 1 & T ? true : false;
 type Assert<T extends false> = T;
@@ -58,6 +60,15 @@ export async function conditional(): Promise<void> {
     const body: string = text.data;
     void body;
   }
+  const evaluated = await client.POST('/api/v1/app-config/apps/{client_id}/ofrep/v1/evaluate/flags', {
+    params: { path: { client_id: 'app' } },
+    body: { context: { targetingKey: 'visitor' } },
+  });
+  if (!evaluated.error) {
+    // @ts-expect-error a conditional POST can return no representation either
+    evaluated.data.flags;
+  }
+  if (evaluated.data !== undefined) evaluated.data.flags;
   // @ts-expect-error conditional response typing must retain required feed parameters
   await client.GET('/api/v1/me/messages/changes');
   // @ts-expect-error generic request typing must retain required feed parameters
@@ -90,12 +101,13 @@ import * as alias from '${aliasName}';
 
 const names = Object.keys(main).sort();
 const aliased = Object.keys(alias).sort();
+if ('routes' in main || 'routes' in alias) throw new Error('The internal route index is exported.');
 if (names.length === 0 || JSON.stringify(aliased) !== JSON.stringify(names) || names.some((name) => alias[name] !== main[name])) {
   throw new Error('The alias does not re-export the main package as the same objects: ' + JSON.stringify({ names, aliased }));
 }
 `;
 
-const aliasConsumerSource = consumerSource.replace(`from '${packageName}'`, `from '${aliasName}'`);
+const aliasConsumerSource = consumerSource.replaceAll(`from '${packageName}'`, `from '${aliasName}'`);
 
 const resolutions = {
   nodenext: { module: 'NodeNext', moduleResolution: 'NodeNext' },
@@ -113,6 +125,10 @@ try {
   if (tarball === undefined) {
     throw new Error('pnpm pack produced no tarball');
   }
+  const files = execFileSync('tar', ['-tzf', join(work, tarball)], { encoding: 'utf8' }).split('\n');
+  if (!files.includes('package/dist/index.js')) throw new Error('Missing client entry in the packed file list');
+  if (files.some((file) => file.startsWith('package/dist/generated/routes.')))
+    throw new Error('The packed client contains the unused internal route index');
   const aliasWork = join(work, 'alias');
   mkdirSync(aliasWork);
   run('npm', ['pack', '--ignore-scripts', '--pack-destination', aliasWork], ALIAS_DIRECTORY);
@@ -159,7 +175,14 @@ try {
     }
 
     const installed = join(project, 'node_modules', ...packageName.split('/'));
-    const hits = scanPaths([installed, join(project, 'node_modules', ...aliasName.split('/'))]);
+    const packages = [installed, join(project, 'node_modules', ...aliasName.split('/'))];
+    for (const directory of packages) {
+      const { exports } = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+      if (Object.keys(exports).length !== 1 || !Object.hasOwn(exports, '.')) {
+        throw new Error(`Expected only the root export in ${directory}`);
+      }
+    }
+    const hits = scanPaths(packages);
     if (hits.length > 0) {
       throw new Error(`The installed package carries boundary vocabulary:\n${hits.join('\n')}`);
     }

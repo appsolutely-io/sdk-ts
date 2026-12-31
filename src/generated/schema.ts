@@ -10,7 +10,7 @@ export interface paths {
         };
         /**
          * Discover OpenID endpoints and supported capabilities
-         * @description Requires aio.oidc.enabled. See https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata .
+         * @description Requires aio.oidc.enabled; while it is off this operation answers 404 and does nothing. See https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata .
          */
         get: operations["getOpenIdConfiguration"];
         put?: never;
@@ -58,6 +58,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/forms/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List form entries
+         * @description Pull non-spam entries of one form, newest first, using that form's own bearer token. This unversioned endpoint is included for integration discovery and retains its own lifecycle independently of /api/v1. It accepts either trailing-slash spelling and never accepts a token in the query string. A form without an API token refuses every caller. This read token grants no deletion permission.
+         */
+        get: operations["listFormEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tauri/updates/{distribution}/{target}/{version}": {
         parameters: {
             query?: never;
@@ -95,6 +115,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/anonymous-withdrawal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw analytics
+         * @description Withdraw what a device sent under its anonymous id while no member was signed in: nothing more is taken under the id, events still waiting are dropped, and what was sent is deleted from the analytics provider. An unknown id and an id no member is linked to are both answered `202`, so the answer does not say whether the id was ever seen; the app generates a new id before it sends again with a new opt-in. An id linked to a member is the member's to withdraw, signed in, and is refused. Works whatever the analytics sink is now.
+         */
+        post: operations["withdrawAnalyticsAnonymousId"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Batch analytics
+         * @description Requires aio.analytics.sink to name a sink other than none; under none this operation answers 404 and does nothing. Accept a batch of usage events, sent with a member access token or under an anonymous id with the device opt-in, never both. Every event the batch does not cover is counted as dropped rather than refused, so the answer is `202` whatever was kept. Under an anonymous id the answer may tell the app that the id is retired (`opted_out`: stop until asked again; `rotated`: use a new id), that its opt-in has lapsed, and which id to use from now on. A keyed answer is kept for 24 hours; a resend after that runs as a new request.
+         */
+        post: operations["batchAnalytics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/announcements": {
         parameters: {
             query?: never;
@@ -109,6 +169,86 @@ export interface paths {
         get: operations["listAnnouncements"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/app-config/apps/{client_id}/ofrep/v1/evaluate/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluate configuration flags
+         * @description Requires aio.app_essentials.config.enabled; while it is off this operation answers 404 and does nothing. OFREP evaluation. Member identity is server-derived; before sign-in only explicitly public entries are returned. The default advertises no event streams. Bulk POST/304 follows OFREP, deliberately differing from RFC 9110 section 13.1.2.
+         */
+        post: operations["evaluatePublicAppConfigFlags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/app-config/apps/{client_id}/ofrep/v1/evaluate/flags/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluate one configuration flag
+         * @description Requires aio.app_essentials.config.enabled; while it is off this operation answers 404 and does nothing. OFREP evaluation. Member identity is server-derived; before sign-in only explicitly public entries are returned. The default advertises no event streams. Bulk POST/304 follows OFREP, deliberately differing from RFC 9110 section 13.1.2.
+         */
+        post: operations["evaluatePublicAppConfigFlag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/app-config/member/ofrep/v1/evaluate/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluate configuration flags
+         * @description Requires aio.app_essentials.config.enabled; while it is off this operation answers 404 and does nothing. OFREP evaluation. Member identity is server-derived; before sign-in only explicitly public entries are returned. The default advertises no event streams. Bulk POST/304 follows OFREP, deliberately differing from RFC 9110 section 13.1.2.
+         */
+        post: operations["evaluateMemberAppConfigFlags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/app-config/member/ofrep/v1/evaluate/flags/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluate one configuration flag
+         * @description Requires aio.app_essentials.config.enabled; while it is off this operation answers 404 and does nothing. OFREP evaluation. Member identity is server-derived; before sign-in only explicitly public entries are returned. The default advertises no event streams. Bulk POST/304 follows OFREP, deliberately differing from RFC 9110 section 13.1.2.
+         */
+        post: operations["evaluateMemberAppConfigFlag"];
         delete?: never;
         options?: never;
         head?: never;
@@ -240,6 +380,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/distributions/{distribution}/strings/{locale}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one of distribution string bundles
+         * @description Requires aio.app_essentials.strings.enabled; while it is off this operation answers 404 and does nothing. One locale of an app's published strings. `version` pins a published version, withdrawn ones included; `app_version` serves the newest version checked as renderable by that build; with neither, the current version. Sending both is refused. Served only while the host turns on aio.app_essentials.strings.enabled; an install without it answers 404, and the app keeps the last good bundle, or the bundled strings when no read has succeeded. An install that turned it on before running its app strings schema patch answers 503 `setup-incomplete`, with no `Retry-After`, until an operator runs the patch.
+         */
+        get: operations["getDistributionStringBundle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entitlements": {
         parameters: {
             query?: never;
@@ -307,6 +467,26 @@ export interface paths {
         /** Retire feature keys */
         post: operations["retireFeatureKey"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/form-entries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Destroy form entries
+         * @description Permanently delete one form entry of this site, including a soft-deleted entry (one hidden by a call to delete() on the entry model or its repository, which sets deleted_at and removes nothing it holds), and its notification queue rows. Schedule cleanup of its uploaded files after commit, keeping shared files; an upload answer whose form field was deleted or renamed is kept and only logged, because it cannot be told apart from typed text. Provider delivery receipts, message correlations and delivery evidence of its notifications are removed in the same transaction, matched by notification and never by address. Each complaint, each hard bounce and the latest delivery to each address is first kept as a recipient suppression fact holding the hashed recipient key, the kind and the times stored on the notification, with no address, provider text or notification reference, so the address stays refused as it was, a clearance given before the deletion keeps its effect, and a hard bounce reported later for the address refuses it only when newer than that delivery; a soft bounce keeps nothing. Clean Old Sent on the notification queue keeps every complaint, the latest uncleared hard bounce and the latest delivery after an older hard bounce, and removes any other such fact once its receipt is older than the configured days (90 by default). Recipient suppression facts already stored stay. A provider event or delivery report arriving after the deletion cannot be matched and records no refusal, so a complaint arriving after the deletion does not stop later mail to the address: a provider event is kept as a receipt without a notification under the provider feedback retention, and a delivery report is counted as unmatched. A send already in flight can still save one message correlation, which holds no address. A Log sender on a logging channel accepting debug can retain notification bodies containing answers; these logs follow the configured channel and external log-store retention and are not deleted. Independent records written to a configured target table and existing exports stay under their own retention; entry deletion does not read, change or remove those records. Historical queue payloads and export/backup snapshots are not rewritten. See the forms developer guide for retained-copy removal procedures. A valid UUID already absent also answers 204; no Idempotency-Key is needed. Test-mode credentials cannot delete form submissions. A deadlock or serialization failure inside the entry transaction rolls the whole deletion back and answers 503 temporarily-unavailable with Retry-After; send the same request again, and an already-absent entry still answers 204. A cleanup failure after commit leaves the durable cleanup duty for retry, logs the failure with the entry id, and still answers 204. Stored webhook bodies and pending deliveries remain unchanged under their own retention; this does not retract copies already sent or erase a person across forms.
+         */
+        delete: operations["deleteFormEntry"];
         options?: never;
         head?: never;
         patch?: never;
@@ -384,6 +564,66 @@ export interface paths {
         head?: never;
         /** Update one of me addresses */
         patch: operations["updateMeAddress"];
+        trace?: never;
+    };
+    "/api/v1/me/analytics-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update one of me analytics consent
+         * @description Record the member’s answer for this app. A grant names the consent version, locale and text digest exactly as getMeAnalyticsConsentText served them, and needs the me-analytics:write scope. A withdrawal sends only `granted: false`, needs no scope, ends the member’s analytics for every app of the same distribution, and removes what was sent; until that removal ends, a new grant answers 409.
+         */
+        put: operations["updateMeAnalyticsConsent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/analytics-consent/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one of me analytics consent text
+         * @description Requires aio.analytics.sink to be posthog; under any other sink this operation answers 404 and does nothing. Read the consent text this app shows before asking the member to opt in to usage analytics, in the locale asked for or the site’s default. Answers 404 while the site collects no analytics or the app declares no events.
+         */
+        get: operations["getMeAnalyticsConsentText"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/analytics/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create one of me analytics link
+         * @description Requires aio.analytics.sink to be posthog; under any other sink this operation answers 404 and does nothing. Bind this device’s anonymous ids to the signed-in member, so the member’s withdrawal and erasure reach them: the id used before sign-in, when given, is linked, and the replacement the app generated for after sign-out is reserved. Needs the member’s current consent to this app’s analytics and the me-analytics:write scope. Nothing is sent to the analytics service. A retry under the same Idempotency-Key within 24 hours is answered as the first request was; after that, a pair already in place is answered 200 again.
+         */
+        post: operations["createMeAnalyticsLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/me/announcements": {
@@ -489,13 +729,13 @@ export interface paths {
         };
         /**
          * Read one of me deletion
-         * @description Read the calling member’s deletion state without changing it. Cancellation is available only through the site sign-in link in cancel_url.
+         * @description Requires aio.routes.member_accounts, an offered sign-in and the sign-in, deletion recovery (cancellation and dispute) and privacy pages. The required member sign-in follows settings.features.members unless aio.routes.member_middleware is supplied. An unavailable prerequisite answers 404 before deletion work. Read the calling member’s deletion state without changing it. Cancellation is available only through the site sign-in link in cancel_url.
          */
         get: operations["getMeDeletion"];
         put?: never;
         /**
          * Create one of me deletion
-         * @description Request deletion with an empty body after an authorization-code sign-in less than 300 seconds ago. Refresh does not renew authentication proof. A new request answers 202 and ends existing credentials; an already pending request answers 200 with its original deadline. A 401 never confirms deletion: keep cancel_url, the fixed site sign-in address, from getMeDeletion before requesting, and visit it to see the outcome.
+         * @description Requires aio.routes.member_accounts, an offered sign-in and the sign-in, deletion recovery (cancellation and dispute) and privacy pages. The required member sign-in follows settings.features.members unless aio.routes.member_middleware is supplied. An unavailable prerequisite answers 404 before deletion work. Request deletion with an empty body after an authorization-code sign-in less than 300 seconds ago. Refresh does not renew authentication proof. A new request answers 202 and ends existing credentials; an already pending request answers 200 with its original deadline. A 401 never confirms deletion: keep cancel_url, the fixed site sign-in address, from getMeDeletion before requesting, and visit it to see the outcome.
          */
         post: operations["createMeDeletion"];
         delete?: never;
@@ -1489,7 +1729,7 @@ export interface paths {
         };
         /**
          * Read one of me realtime
-         * @description What a member's client reads before it connects: its own private channel, the site channel, the enabled transports with the settings a client needs for each, and the timers it converges by. Accepts an explicit me-realtime:read token or a live stateful member session. 10 a minute per app credential by default (aio.realtime.limits.bootstrap_per_minute); a 429 carries Retry-After.
+         * @description Requires aio.realtime.drivers to name available drivers, queue redelivery longer than the delivery claim, a supported database engine and environment, valid account keys and the package realtime tables; otherwise this operation answers 404 and does nothing. aio:doctor reports what is missing. What a member's client reads before it connects: its own private channel, the site channel, the enabled transports with the settings a client needs for each, and the timers it converges by. Accepts an explicit me-realtime:read token or a live stateful member session. 10 a minute per app credential by default (aio.realtime.limits.bootstrap_per_minute); a 429 carries Retry-After.
          */
         get: operations["getMeRealtime"];
         put?: never;
@@ -1511,7 +1751,7 @@ export interface paths {
         put?: never;
         /**
          * Broadcasting Auth me realtime
-         * @description Authorizes a private realtime channel for an explicit me-realtime:read token or a live stateful member session with CSRF. A session wins over a bearer. Member channels require Reverb; other broadcasters authorize only the site channel. Send channel_name and socket_id as JSON; the response follows the broadcaster authentication protocol.
+         * @description Requires aio.realtime.drivers to name available drivers, queue redelivery longer than the delivery claim, a supported database engine and environment, valid account keys and the package realtime tables; otherwise this operation answers 404 and does nothing. aio:doctor reports what is missing. Authorizes a private realtime channel for an explicit me-realtime:read token or a live stateful member session with CSRF. A session wins over a bearer. Member channels require Reverb; other broadcasters authorize only the site channel. Send channel_name and socket_id as JSON; the response follows the broadcaster authentication protocol.
          */
         post: operations["broadcasting-authMeRealtime"];
         delete?: never;
@@ -1529,7 +1769,7 @@ export interface paths {
         };
         /**
          * Digest me realtime
-         * @description Realtime's version of what the member can see: the latest sequence on their own account and on each organisation they currently belong to (null when none has been recorded). Read it after a long disconnect, a resync hint or the refetch interval; when its ETag changed, read events after your cursor. Answers 304 to a matching If-None-Match. 30 a minute per app credential by default (aio.realtime.limits.digest_per_minute); a 429 carries Retry-After.
+         * @description Requires aio.realtime.drivers to name available drivers, queue redelivery longer than the delivery claim, a supported database engine and environment, valid account keys and the package realtime tables; otherwise this operation answers 404 and does nothing. aio:doctor reports what is missing. Realtime's version of what the member can see: the latest sequence on their own account and on each organisation they currently belong to (null when none has been recorded). Read it after a long disconnect, a resync hint or the refetch interval; when its ETag changed, read events after your cursor. Answers 304 to a matching If-None-Match. 30 a minute per app credential by default (aio.realtime.limits.digest_per_minute); a 429 carries Retry-After.
          */
         get: operations["digestMeRealtime"];
         put?: never;
@@ -1549,7 +1789,7 @@ export interface paths {
         };
         /**
          * Events me realtime
-         * @description The member's hints after a sequence, in commit order, at most 500 a page: their own, those of organisations they currently belong to, and the site's. Read again from `next`, which only this feed advances; gaps between sequences are normal. `resync` is true when `after` is below what has been pruned: refetch everything. 60 a minute per app credential by default (aio.realtime.limits.events_per_minute); a 429 carries Retry-After.
+         * @description Requires aio.realtime.drivers to name available drivers, queue redelivery longer than the delivery claim, a supported database engine and environment, valid account keys and the package realtime tables; otherwise this operation answers 404 and does nothing. aio:doctor reports what is missing. The member's hints after a sequence, in commit order, at most 500 a page: their own, those of organisations they currently belong to, and the site's. Read again from `next`, which only this feed advances; gaps between sequences are normal. `resync` is true when `after` is below what has been pruned: refetch everything. 60 a minute per app credential by default (aio.realtime.limits.events_per_minute); a 429 carries Retry-After.
          */
         get: operations["eventsMeRealtime"];
         put?: never;
@@ -1571,7 +1811,7 @@ export interface paths {
         put?: never;
         /**
          * Hub Token me realtime
-         * @description Issues a 600-second subscriber credential for the member and site topics to an explicit me-realtime:read token or a live stateful member session with CSRF. A session wins over a bearer. A stateful browser receives the HttpOnly cookie and no access_token field; a native client receives access_token. The stream and issuer share one HTTPS origin. Realtime and the verified hub driver must be enabled.
+         * @description Requires aio.realtime.drivers to name available drivers, queue redelivery longer than the delivery claim, a supported database engine and environment, valid account keys and the package realtime tables; otherwise this operation answers 404 and does nothing. aio:doctor reports what is missing. Issues a 600-second subscriber credential for the member and site topics to an explicit me-realtime:read token or a live stateful member session with CSRF. A session wins over a bearer. A stateful browser receives the HttpOnly cookie and no access_token field; a native client receives access_token. The stream and issuer share one HTTPS origin. Realtime and the verified hub driver must be enabled.
          */
         post: operations["hub-tokenMeRealtime"];
         delete?: never;
@@ -1609,6 +1849,66 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List me sessions
+         * @description Requires aio.app_essentials.sign_ins.enabled; while it is off this operation answers 404 and does nothing.
+         */
+        get: operations["listMeSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sessions/sign-out-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End Others me sessions
+         * @description Requires aio.app_essentials.sign_ins.enabled; while it is off this operation answers 404 and does nothing. Ends other sign-ins while preserving the calling interactive session. Personal tokens cannot authorize this operation. A recent server authentication time or a current registered factor is required.
+         */
+        post: operations["end-othersMeSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Destroy me sessions
+         * @description Requires aio.app_essentials.sign_ins.enabled; while it is off this operation answers 404 and does nothing.
+         */
+        delete: operations["deleteMeSession"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2419,7 +2719,7 @@ export interface paths {
         put?: never;
         /**
          * Request a device authorization code
-         * @description Requires the device grant. Present user_code and verification_uri to the member, then poll exchangeOAuthToken with device_code. See https://www.rfc-editor.org/rfc/rfc8628#section-3.1 .
+         * @description Requires aio.oidc.enabled; while it is off this operation does nothing and answers 404, or 405 where the site serves pages and its page route answers only reads. Requires the device grant. Present user_code and verification_uri to the member, then poll exchangeOAuthToken with device_code. See https://www.rfc-editor.org/rfc/rfc8628#section-3.1 .
          */
         post: operations["requestDeviceAuthorization"];
         delete?: never;
@@ -2435,7 +2735,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the published token verification keys */
+        /**
+         * Read the published token verification keys
+         * @description Requires aio.oidc.enabled; while it is off this operation answers 404 and does nothing.
+         */
         get: operations["getOpenIdSigningKeys"];
         put?: never;
         post?: never;
@@ -2456,7 +2759,7 @@ export interface paths {
         put?: never;
         /**
          * Revoke an access or refresh token
-         * @description An unknown, already revoked or differently owned token also answers an empty 200. A confidential client authenticates with HTTP Basic or client_id/client_secret; a public client supplies client_id. See https://www.rfc-editor.org/rfc/rfc7009#section-2 .
+         * @description Requires aio.oidc.enabled; while it is off this operation does nothing and answers 404, or 405 where the site serves pages and its page route answers only reads. An unknown, already revoked or differently owned token also answers an empty 200. A confidential client authenticates with HTTP Basic or client_id/client_secret; a public client supplies client_id. See https://www.rfc-editor.org/rfc/rfc7009#section-2 .
          */
         post: operations["revokeOAuthToken"];
         delete?: never;
@@ -2476,7 +2779,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange a grant for bearer credentials
-         * @description Requires aio.oidc.enabled. Authorization-code exchange requires the original S256 PKCE verifier and exact registered redirect_uri. A confidential client authenticates with HTTP Basic or client_id/client_secret in the body; a public client supplies client_id without a secret. Refresh accepts the current refresh_token and an optional scope subset. The device grant accepts device_code when enabled; pending polls answer authorization_pending or slow_down (400), expired codes expired_token (400), and denied approvals access_denied (401). client_credentials is available only to a configured machine client when that grant is enabled. See https://www.rfc-editor.org/rfc/rfc6749#section-5 and https://openid.net/specs/openid-connect-core-1_0.html#TokenEndpoint .
+         * @description Requires aio.oidc.enabled; while it is off this operation does nothing and answers 404, or 405 where the site serves pages and its page route answers only reads. Authorization-code exchange requires the original S256 PKCE verifier and exact registered redirect_uri. A confidential client authenticates with HTTP Basic or client_id/client_secret in the body; a public client supplies client_id without a secret. Refresh accepts the current refresh_token and an optional scope subset. The device grant accepts device_code when enabled; pending polls answer authorization_pending or slow_down (400), expired codes expired_token (400), and denied approvals access_denied (401). client_credentials is available only to a configured machine client when that grant is enabled. See https://www.rfc-editor.org/rfc/rfc6749#section-5 and https://openid.net/specs/openid-connect-core-1_0.html#TokenEndpoint .
          */
         post: operations["exchangeOAuthToken"];
         delete?: never;
@@ -2494,7 +2797,7 @@ export interface paths {
         };
         /**
          * Read the authenticated member claims
-         * @description Requires aio.oidc.enabled. Claims are omitted unless their scope was granted. Empty entitlements and roles are arrays; empty entitlement_values is an object. See https://openid.net/specs/openid-connect-core-1_0.html#UserInfo .
+         * @description Requires aio.oidc.enabled; while it is off this operation answers 404 and does nothing. Claims are omitted unless their scope was granted. Empty entitlements and roles are arrays; empty entitlement_values is an object. See https://openid.net/specs/openid-connect-core-1_0.html#UserInfo .
          */
         get: operations["getOAuthUserInfo"];
         put?: never;
@@ -3376,6 +3679,38 @@ export interface components {
         AdvanceTestClockPayload: {
             seconds: number;
         };
+        AnalyticsBatchAnswer: {
+            accepted: number;
+            dropped: number;
+            properties_stripped: number;
+            /** @enum {string} */
+            anonymous_id_retired?: "rotated" | "opted_out";
+            /** @enum {string} */
+            anonymous_consent?: "lapsed";
+            replacement_anonymous_id?: string;
+        };
+        AnalyticsConsentAnswer: {
+            /** @description Whether the member now consents to this app’s analytics. */
+            granted: boolean;
+            /** @description The version consented to, or null after a withdrawal. */
+            consent_version?: number | null;
+        };
+        AnalyticsConsentText: {
+            /** @description The consent version the text belongs to. Send it back with the member’s answer. */
+            consent_version: number;
+            /** @description The locale of the text served: the one asked for when the version has a text in it, else the site’s fallback locale. */
+            locale: string;
+            /** @description The text to show the member, exactly as it reads, with LF line endings. */
+            text: string;
+            /** @description Send it back unchanged with a grant, as proof of the text shown. */
+            text_digest: string;
+        };
+        AnalyticsLink: {
+            /** @description Whether the id the device used before sign-in is now linked to the member. */
+            linked: boolean;
+            /** @description Always true: the replacement id is reserved for the member. Keep it and send anonymous batches under it after sign-out. */
+            replacement_reserved: boolean;
+        };
         Announcement: {
             /** Format: uuid */
             reference: string;
@@ -3410,6 +3745,18 @@ export interface components {
             sunset_at?: string | null;
             successor?: string | null;
             documentation?: string | null;
+        };
+        AppStringBundle: {
+            /** @description The published version served; null when the app should use the strings it bundles. */
+            version: number | null;
+            /** @description The locales the map was merged from, in order: the requested tag and each shorter form of it the version offers, then the version's default locale. Empty when no version is served. */
+            chain: string[];
+            /** @description Key to ICU MessageFormat text, each key taken from the first locale of the chain that has it. */
+            strings: {
+                [key: string]: string;
+            };
+            /** @description Why no version is served: `nothing_published`, `no_passing_version`, `unknown_app_version` or `retired_app_version`; null when one is. */
+            reason: string | null;
         };
         Article: {
             /** Format: uuid */
@@ -3537,6 +3884,11 @@ export interface components {
             distribution: string;
             min_supported_version: string | null;
         };
+        EndOtherSessionsPayload: {
+            factor?: string | null;
+            code?: string | null;
+            recovery_code?: string | null;
+        };
         EndpointWebhookDelivery: {
             /** Format: uuid */
             endpoint_id: string;
@@ -3590,6 +3942,11 @@ export interface components {
             created_at?: string | null;
             /** Format: date-time */
             updated_at?: string | null;
+        };
+        FormEntryPage: {
+            data: components["schemas"]["FormEntry"][];
+            /** @description Pass as `cursor` for the next page. Absent on the last page. */
+            next_cursor?: string;
         };
         FormSubmittedEvent: components["schemas"]["WebhookEnvelope"] & {
             /** @constant */
@@ -3671,7 +4028,7 @@ export interface components {
         };
         MagicLinkPayload: {
             email: string;
-            abilities: ("me:read" | "me:write" | "me-orders:read" | "me-addresses:read" | "me-addresses:write" | "me-entitlements:read" | "me-push-devices:write" | "me-checkout:write" | "me-store-purchases:write" | "me-subscriptions:read" | "me-subscriptions:write" | "me-referral:read" | "me-billing:read" | "me-messages:read" | "me-messages:write" | "me-realtime:read" | "reference-data:read-retired")[];
+            abilities: ("me:read" | "me:write" | "me-orders:read" | "me-addresses:read" | "me-addresses:write" | "me-entitlements:read" | "me-push-devices:write" | "me-checkout:write" | "me-store-purchases:write" | "me-subscriptions:read" | "me-subscriptions:write" | "me-referral:read" | "me-billing:read" | "me-messages:read" | "me-messages:write" | "me-realtime:read" | "reference-data:read-retired" | "me-app-config:read" | "me-sessions:read" | "me-sessions:write")[];
             device_name: string;
             code_challenge: string;
         };
@@ -3682,6 +4039,7 @@ export interface components {
             expires_at: string | null;
         };
         MagicLinkTokenPayload: {
+            factor?: string | null;
             link: string;
             code_verifier: string;
             code?: string | null;
@@ -3722,6 +4080,24 @@ export interface components {
             due_at: string | null;
             blockers: components["schemas"]["DeletionBlocker"][];
             cancel_url: string;
+        };
+        MemberSignIn: {
+            id: string;
+            kind: string;
+            application?: string | null;
+            device: string;
+            /** Format: date-time */
+            started_at?: string | null;
+            /** Format: date-time */
+            last_active_at?: string | null;
+            network_prefix?: string | null;
+            current: boolean;
+            notice_delivery_warning?: string | null;
+        };
+        MemberSignInPage: {
+            data: components["schemas"]["MemberSignIn"][];
+            /** @description Pass as `cursor` for the next page. Absent on the last page. */
+            next_cursor?: string;
         };
         MemberSubscription: {
             /** Format: uuid */
@@ -3842,6 +4218,73 @@ export interface components {
         OAuthUserInfoError: {
             error: string;
             error_description?: string;
+        };
+        OfrepBulkEvaluation: {
+            flags: (components["schemas"]["OfrepEvaluation"] | components["schemas"]["OfrepEvaluationFailure"])[];
+            eventStreams?: components["schemas"]["OfrepEventStream"][];
+        };
+        OfrepBulkFailure: {
+            /** @enum {string} */
+            errorCode: "PARSE_ERROR" | "TARGETING_KEY_MISSING" | "INVALID_CONTEXT" | "GENERAL";
+        };
+        OfrepEvaluation: {
+            key: string;
+            value: boolean | number | string | Record<string, never>;
+            variant: string;
+            /** @enum {string} */
+            reason: "STATIC" | "TARGETING_MATCH" | "SPLIT" | "DISABLED" | "UNKNOWN";
+            metadata?: {
+                /** @enum {string} */
+                fallback?: "stale" | "default";
+            } & {
+                [key: string]: boolean | string | number;
+            };
+        };
+        OfrepEvaluationFailure: {
+            key: string;
+            /** @enum {string} */
+            errorCode: "PARSE_ERROR" | "TARGETING_KEY_MISSING" | "INVALID_CONTEXT" | "GENERAL";
+        };
+        OfrepEventStream: {
+            type: string;
+            /** Format: uri */
+            url?: string;
+            endpoint?: {
+                /** Format: uri */
+                origin?: string;
+                requestUri: string;
+            };
+            /** @default 120 */
+            inactivityDelaySec: number;
+        } & (unknown | unknown);
+        OfrepFlagNotFound: {
+            key: string;
+            /** @constant */
+            errorCode: "FLAG_NOT_FOUND";
+        };
+        OfrepGeneralError: {
+            key?: string;
+            /** @constant */
+            errorCode?: "GENERAL";
+            errorDetails?: string;
+        };
+        OfrepMemberRequest: {
+            context: {
+                targetingKey?: string;
+                /** @description A semantic version. */
+                appVersion?: string;
+                /** @enum {string} */
+                platform?: "ios" | "android" | "web";
+            };
+        };
+        OfrepPublicRequest: {
+            context: {
+                targetingKey: string;
+                /** @description A semantic version. */
+                appVersion?: string;
+                /** @enum {string} */
+                platform?: "ios" | "android" | "web";
+            };
         };
         OpenBackendPortalSessionPayload: {
             return_url: string;
@@ -3965,17 +4408,29 @@ export interface components {
         OrderCancelledEvent: components["schemas"]["WebhookEnvelope"] & {
             /** @constant */
             type: "order.cancelled";
-            data: components["schemas"]["Order"];
+            data: components["schemas"]["OrderCancelledEventData"];
+        };
+        OrderCancelledEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
         };
         OrderCompletedEvent: components["schemas"]["WebhookEnvelope"] & {
             /** @constant */
             type: "order.completed";
-            data: components["schemas"]["Order"];
+            data: components["schemas"]["OrderCompletedEventData"];
+        };
+        OrderCompletedEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
         };
         OrderExpiredEvent: components["schemas"]["WebhookEnvelope"] & {
             /** @constant */
             type: "order.expired";
-            data: components["schemas"]["Order"];
+            data: components["schemas"]["OrderExpiredEventData"];
+        };
+        OrderExpiredEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
         };
         OrderFeed: {
             upserts: components["schemas"]["Order"][];
@@ -4003,13 +4458,19 @@ export interface components {
             data: components["schemas"]["OrderPaidEventData"];
         };
         OrderPaidEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
             payment: components["schemas"]["WebhookPayment"] | null;
             subject: string | null;
         };
         OrderPaymentArrivedLateEvent: components["schemas"]["WebhookEnvelope"] & {
             /** @constant */
             type: "order.payment_arrived_late";
-            data: components["schemas"]["Order"];
+            data: components["schemas"]["OrderPaymentArrivedLateEventData"];
+        };
+        OrderPaymentArrivedLateEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
         };
         OrderPaymentMethod: {
             /** Format: uuid */
@@ -4022,6 +4483,8 @@ export interface components {
             data: components["schemas"]["OrderPaymentMethodSwitchedEventData"];
         };
         OrderPaymentMethodSwitchedEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
             from_payment: string | null;
             to_payment: string;
             /** @enum {string} */
@@ -4033,22 +4496,36 @@ export interface components {
             data: components["schemas"]["OrderRefundedEventData"];
         };
         OrderRefundedEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
             payment: components["schemas"]["WebhookPayment"];
         };
         OrderRevivedEvent: components["schemas"]["WebhookEnvelope"] & {
             /** @constant */
             type: "order.revived";
-            data: components["schemas"]["Order"];
+            data: components["schemas"]["OrderRevivedEventData"];
+        };
+        OrderRevivedEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
         };
         OrderShippedEvent: components["schemas"]["WebhookEnvelope"] & {
             /** @constant */
             type: "order.shipped";
-            data: components["schemas"]["Order"];
+            data: components["schemas"]["OrderShippedEventData"];
+        };
+        OrderShippedEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
         };
         OrderStatusUpdatedEvent: components["schemas"]["WebhookEnvelope"] & {
             /** @constant */
             type: "order.status_updated";
-            data: components["schemas"]["Order"];
+            data: components["schemas"]["OrderStatusUpdatedEventData"];
+        };
+        OrderStatusUpdatedEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
         };
         Organisation: {
             /** Format: uuid */
@@ -4309,6 +4786,8 @@ export interface components {
             data: components["schemas"]["PaymentRefundedEventData"];
         };
         PaymentRefundedEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
             payment: components["schemas"]["WebhookPayment"];
         };
         PaymentReversedEvent: components["schemas"]["WebhookEnvelope"] & {
@@ -4317,6 +4796,8 @@ export interface components {
             data: components["schemas"]["PaymentReversedEventData"];
         };
         PaymentReversedEventData: components["schemas"]["Order"] & {
+            /** @constant */
+            owner_erased?: true;
             payment: components["schemas"]["WebhookPayment"];
         };
         PortalSession: {
@@ -4503,7 +4984,7 @@ export interface components {
         };
         Redelivery: {
             data: components["schemas"]["EndpointWebhookDelivery"][];
-            /** @description Each endpoint of the mode that was owed the event and refuses it now, with why. */
+            /** @description Each endpoint this backend registered in the credential mode that was owed the event and refuses it now, with the reason: the subscription is switched off, removed or of another mode; its registering backend client is revoked or removed; the event is an older state of the package's own account events once its subject's outbox row is marked erased; or its recorded body was cleared by retention. */
             refused: components["schemas"]["RedeliveryRefusal"][];
         };
         RedeliveryRefusal: {
@@ -4702,6 +5183,21 @@ export interface components {
             success_url: string;
             cancel_url: string;
         };
+        StoreAnalyticsAnonymousWithdrawalPayload: {
+            anonymous_id: string;
+        };
+        StoreAnalyticsBatchPayload: {
+            events: {
+                event: string;
+                timestamp?: string | null;
+                properties?: {
+                    [key: string]: unknown;
+                } | null;
+            }[];
+            anonymous_id?: string | null;
+            anonymous_consent_version?: number | null;
+            anonymous_consented_at?: string | null;
+        };
         StoreBackendMemberMessagePayload: {
             /** @enum {string} */
             category: "security" | "account" | "service" | "maintenance" | "product_updates" | "promotional";
@@ -4735,6 +5231,10 @@ export interface components {
             note?: string | null;
             remark?: string | null;
             sort?: number | null;
+        };
+        StoreMeAnalyticsLinkPayload: {
+            anonymous_id?: string | null;
+            replacement_anonymous_id: string;
         };
         StoreMeOrganisationPayload: {
             name: string;
@@ -4957,6 +5457,15 @@ export interface components {
             remark?: string | null;
             sort?: number | null;
         };
+        UpdateMeAnalyticsConsentPayload: {
+            granted: boolean;
+            /** @description Required when `granted` is `true`. */
+            consent_version?: number;
+            /** @description Required when `granted` is `true`. */
+            locale?: string;
+            /** @description Required when `granted` is `true`. */
+            text_digest?: string;
+        };
         UpdateMeMessagePreferencesPayload: {
             preferences: {
                 /** @enum {string} */
@@ -5178,10 +5687,15 @@ export type AddressFormatPage = components['schemas']['AddressFormatPage'];
 export type AddressPostalCode = components['schemas']['AddressPostalCode'];
 export type AddressPostalCodePage = components['schemas']['AddressPostalCodePage'];
 export type AdvanceTestClockPayload = components['schemas']['AdvanceTestClockPayload'];
+export type AnalyticsBatchAnswer = components['schemas']['AnalyticsBatchAnswer'];
+export type AnalyticsConsentAnswer = components['schemas']['AnalyticsConsentAnswer'];
+export type AnalyticsConsentText = components['schemas']['AnalyticsConsentText'];
+export type AnalyticsLink = components['schemas']['AnalyticsLink'];
 export type Announcement = components['schemas']['Announcement'];
 export type AnnouncementList = components['schemas']['AnnouncementList'];
 export type AnswerOrganisationInvitationPayload = components['schemas']['AnswerOrganisationInvitationPayload'];
 export type ApiVersion = components['schemas']['ApiVersion'];
+export type AppStringBundle = components['schemas']['AppStringBundle'];
 export type Article = components['schemas']['Article'];
 export type ArticleCategorySummary = components['schemas']['ArticleCategorySummary'];
 export type ArticleCreatedEvent = components['schemas']['ArticleCreatedEvent'];
@@ -5199,11 +5713,13 @@ export type CheckoutSessionOrder = components['schemas']['CheckoutSessionOrder']
 export type ConfirmWebhookRotationPayload = components['schemas']['ConfirmWebhookRotationPayload'];
 export type DeletionBlocker = components['schemas']['DeletionBlocker'];
 export type DistributionVersion = components['schemas']['DistributionVersion'];
+export type EndOtherSessionsPayload = components['schemas']['EndOtherSessionsPayload'];
 export type EndpointWebhookDelivery = components['schemas']['EndpointWebhookDelivery'];
 export type EndpointWebhookDeliveryPage = components['schemas']['EndpointWebhookDeliveryPage'];
 export type FeatureKey = components['schemas']['FeatureKey'];
 export type FeatureKeyList = components['schemas']['FeatureKeyList'];
 export type FormEntry = components['schemas']['FormEntry'];
+export type FormEntryPage = components['schemas']['FormEntryPage'];
 export type FormSubmittedEvent = components['schemas']['FormSubmittedEvent'];
 export type FormSubmittedEventData = components['schemas']['FormSubmittedEventData'];
 export type FulfillDeliveryPayload = components['schemas']['FulfillDeliveryPayload'];
@@ -5221,6 +5737,8 @@ export type MagicLinkTokenPayload = components['schemas']['MagicLinkTokenPayload
 export type Member = components['schemas']['Member'];
 export type MemberDeletionAccepted = components['schemas']['MemberDeletionAccepted'];
 export type MemberDeletionStatus = components['schemas']['MemberDeletionStatus'];
+export type MemberSignIn = components['schemas']['MemberSignIn'];
+export type MemberSignInPage = components['schemas']['MemberSignInPage'];
 export type MemberSubscription = components['schemas']['MemberSubscription'];
 export type MemberSubscriptionChange = components['schemas']['MemberSubscriptionChange'];
 export type MemberSubscriptionList = components['schemas']['MemberSubscriptionList'];
@@ -5234,6 +5752,15 @@ export type OAuthRevocationError = components['schemas']['OAuthRevocationError']
 export type OAuthToken = components['schemas']['OAuthToken'];
 export type OAuthUserInfo = components['schemas']['OAuthUserInfo'];
 export type OAuthUserInfoError = components['schemas']['OAuthUserInfoError'];
+export type OfrepBulkEvaluation = components['schemas']['OfrepBulkEvaluation'];
+export type OfrepBulkFailure = components['schemas']['OfrepBulkFailure'];
+export type OfrepEvaluation = components['schemas']['OfrepEvaluation'];
+export type OfrepEvaluationFailure = components['schemas']['OfrepEvaluationFailure'];
+export type OfrepEventStream = components['schemas']['OfrepEventStream'];
+export type OfrepFlagNotFound = components['schemas']['OfrepFlagNotFound'];
+export type OfrepGeneralError = components['schemas']['OfrepGeneralError'];
+export type OfrepMemberRequest = components['schemas']['OfrepMemberRequest'];
+export type OfrepPublicRequest = components['schemas']['OfrepPublicRequest'];
 export type OpenBackendPortalSessionPayload = components['schemas']['OpenBackendPortalSessionPayload'];
 export type OpenIdConfiguration = components['schemas']['OpenIdConfiguration'];
 export type OpenIdJsonWebKey = components['schemas']['OpenIdJsonWebKey'];
@@ -5243,22 +5770,29 @@ export type OpenMePortalSessionPayload = components['schemas']['OpenMePortalSess
 export type Order = components['schemas']['Order'];
 export type OrderAttempt = components['schemas']['OrderAttempt'];
 export type OrderCancelledEvent = components['schemas']['OrderCancelledEvent'];
+export type OrderCancelledEventData = components['schemas']['OrderCancelledEventData'];
 export type OrderCompletedEvent = components['schemas']['OrderCompletedEvent'];
+export type OrderCompletedEventData = components['schemas']['OrderCompletedEventData'];
 export type OrderExpiredEvent = components['schemas']['OrderExpiredEvent'];
+export type OrderExpiredEventData = components['schemas']['OrderExpiredEventData'];
 export type OrderFeed = components['schemas']['OrderFeed'];
 export type OrderLineSummary = components['schemas']['OrderLineSummary'];
 export type OrderPage = components['schemas']['OrderPage'];
 export type OrderPaidEvent = components['schemas']['OrderPaidEvent'];
 export type OrderPaidEventData = components['schemas']['OrderPaidEventData'];
 export type OrderPaymentArrivedLateEvent = components['schemas']['OrderPaymentArrivedLateEvent'];
+export type OrderPaymentArrivedLateEventData = components['schemas']['OrderPaymentArrivedLateEventData'];
 export type OrderPaymentMethod = components['schemas']['OrderPaymentMethod'];
 export type OrderPaymentMethodSwitchedEvent = components['schemas']['OrderPaymentMethodSwitchedEvent'];
 export type OrderPaymentMethodSwitchedEventData = components['schemas']['OrderPaymentMethodSwitchedEventData'];
 export type OrderRefundedEvent = components['schemas']['OrderRefundedEvent'];
 export type OrderRefundedEventData = components['schemas']['OrderRefundedEventData'];
 export type OrderRevivedEvent = components['schemas']['OrderRevivedEvent'];
+export type OrderRevivedEventData = components['schemas']['OrderRevivedEventData'];
 export type OrderShippedEvent = components['schemas']['OrderShippedEvent'];
+export type OrderShippedEventData = components['schemas']['OrderShippedEventData'];
 export type OrderStatusUpdatedEvent = components['schemas']['OrderStatusUpdatedEvent'];
+export type OrderStatusUpdatedEventData = components['schemas']['OrderStatusUpdatedEventData'];
 export type Organisation = components['schemas']['Organisation'];
 export type OrganisationAdmission = components['schemas']['OrganisationAdmission'];
 export type OrganisationBillingOperation = components['schemas']['OrganisationBillingOperation'];
@@ -5347,10 +5881,13 @@ export type SeatPool = components['schemas']['SeatPool'];
 export type SeatPoolList = components['schemas']['SeatPoolList'];
 export type StartBackendCheckoutSessionPayload = components['schemas']['StartBackendCheckoutSessionPayload'];
 export type StartMeCheckoutSessionPayload = components['schemas']['StartMeCheckoutSessionPayload'];
+export type StoreAnalyticsAnonymousWithdrawalPayload = components['schemas']['StoreAnalyticsAnonymousWithdrawalPayload'];
+export type StoreAnalyticsBatchPayload = components['schemas']['StoreAnalyticsBatchPayload'];
 export type StoreBackendMemberMessagePayload = components['schemas']['StoreBackendMemberMessagePayload'];
 export type StoreBackendWebhookEndpointPayload = components['schemas']['StoreBackendWebhookEndpointPayload'];
 export type StoreFeatureKeyPayload = components['schemas']['StoreFeatureKeyPayload'];
 export type StoreMeAddressPayload = components['schemas']['StoreMeAddressPayload'];
+export type StoreMeAnalyticsLinkPayload = components['schemas']['StoreMeAnalyticsLinkPayload'];
 export type StoreMeOrganisationPayload = components['schemas']['StoreMeOrganisationPayload'];
 export type StoreMeOrganisationSeatPayload = components['schemas']['StoreMeOrganisationSeatPayload'];
 export type StoreMeOrganisationTransferPayload = components['schemas']['StoreMeOrganisationTransferPayload'];
@@ -5383,6 +5920,7 @@ export type TauriUpdateManifest = components['schemas']['TauriUpdateManifest'];
 export type TestClock = components['schemas']['TestClock'];
 export type UnregisterMePushDevicePayload = components['schemas']['UnregisterMePushDevicePayload'];
 export type UpdateMeAddressPayload = components['schemas']['UpdateMeAddressPayload'];
+export type UpdateMeAnalyticsConsentPayload = components['schemas']['UpdateMeAnalyticsConsentPayload'];
 export type UpdateMeMessagePreferencesPayload = components['schemas']['UpdateMeMessagePreferencesPayload'];
 export type UpdateMePayload = components['schemas']['UpdateMePayload'];
 export type UpdateProductFeatureValuePayload = components['schemas']['UpdateProductFeatureValuePayload'];
@@ -5427,6 +5965,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OpenIdConfiguration"];
                 };
+            };
+            /** @description While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -5485,6 +6030,105 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listFormEntries: {
+        parameters: {
+            query: {
+                limit?: number | null;
+                cursor?: string | null;
+                form_slug: string;
+                from_date?: string | null;
+                to_date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormEntryPage"];
+                };
+            };
+            /** @description Refused: `unauthenticated`, `invalid-token`. */
+            401: {
+                headers: {
+                    /** @description The Bearer challenge for this API's realm. */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unauthenticated" | "https://appsolutely.io/problems/invalid-token";
+                    };
+                };
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `validation-failed`, `invalid-cursor`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & ({
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/validation-failed" | "https://appsolutely.io/problems/invalid-cursor";
+                    } & ((components["schemas"]["ValidationProblem"] & {
+                        /** @constant */
+                        type?: "https://appsolutely.io/problems/validation-failed";
+                    }) | {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/invalid-cursor";
+                    }));
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
             };
         };
     };
@@ -5592,6 +6236,318 @@ export interface operations {
             };
         };
     };
+    withdrawAnalyticsAnonymousId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreAnalyticsAnonymousWithdrawalPayload"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused: `analytics-anonymous-id-linked`. */
+            409: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/analytics-anonymous-id-linked";
+                    };
+                };
+            };
+            /** @description Refused: `payload-too-large`. */
+            413: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/payload-too-large";
+                    };
+                };
+            };
+            /** @description Refused: `unsupported-media-type`. */
+            415: {
+                headers: {
+                    /** @description The media type a body is taken in. */
+                    Accept?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unsupported-media-type";
+                    };
+                };
+            };
+            /** @description Refused: `validation-failed`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/validation-failed";
+                    };
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Refused: `temporarily-unavailable`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/temporarily-unavailable";
+                    };
+                };
+            };
+        };
+    };
+    batchAnalytics: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A create a retry could repeat takes an `Idempotency-Key` header: a structured-field String or a bare token of 1 to 255 characters once unquoted, at most 512 on the wire (a String with every character escaped), chosen by the client per request. The same key with the same request answers the first outcome again, with `Idempotent-Replayed: true`; with a different request it is refused. A duplicate sent while the first is still running is answered `409` `idempotency-key-in-use` with `Retry-After` at once and should be sent again once the first has finished, as is a request whose key is free but could not be claimed within 20 seconds; a create whose own write waits on a lock longer than the database allows a statement is answered `503` `temporarily-unavailable` with `Retry-After` at once, without being run again. Neither spends the key. A key is honoured for 24 hours, then is a new key. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreAnalyticsBatchPayload"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    /** @description `true` on an answer repeated for a request sent again under the same key. */
+                    "Idempotent-Replayed"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsBatchAnswer"];
+                };
+            };
+            /** @description Refused: `idempotency-key-required`, `idempotency-key-invalid`. */
+            400: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/idempotency-key-required" | "https://appsolutely.io/problems/idempotency-key-invalid";
+                    };
+                };
+            };
+            /** @description Refused: `forbidden`. */
+            403: {
+                headers: {
+                    /** @description `true` on an answer repeated for a request sent again under the same key. */
+                    "Idempotent-Replayed"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/forbidden";
+                    };
+                };
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    /** @description `true` on an answer repeated for a request sent again under the same key. */
+                    "Idempotent-Replayed"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `idempotency-key-in-use`, `analytics-store-mismatch`. */
+            409: {
+                headers: {
+                    /** @description `true` on an answer repeated for a request sent again under the same key. */
+                    "Idempotent-Replayed"?: string;
+                    /** @description On `idempotency-key-in-use`: seconds to wait before sending the request again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/idempotency-key-in-use" | "https://appsolutely.io/problems/analytics-store-mismatch";
+                    };
+                };
+            };
+            /** @description Refused: `payload-too-large`. */
+            413: {
+                headers: {
+                    /** @description `true` on an answer repeated for a request sent again under the same key. */
+                    "Idempotent-Replayed"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/payload-too-large";
+                    };
+                };
+            };
+            /** @description Refused: `unsupported-media-type`. */
+            415: {
+                headers: {
+                    /** @description The media type a body is taken in. */
+                    Accept?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unsupported-media-type";
+                    };
+                };
+            };
+            /** @description Refused: `validation-failed`, `idempotency-key-reused`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & ({
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/validation-failed" | "https://appsolutely.io/problems/idempotency-key-reused";
+                    } & ((components["schemas"]["ValidationProblem"] & {
+                        /** @constant */
+                        type?: "https://appsolutely.io/problems/validation-failed";
+                    }) | {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/idempotency-key-reused";
+                    }));
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Refused: `temporarily-unavailable`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    /** @description `true` on an answer repeated for a request sent again under the same key. */
+                    "Idempotent-Replayed"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/temporarily-unavailable";
+                    };
+                };
+            };
+        };
+    };
     listAnnouncements: {
         parameters: {
             query?: never;
@@ -5642,6 +6598,625 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
                         type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+        };
+    };
+    evaluatePublicAppConfigFlags: {
+        parameters: {
+            query?: {
+                /** @description Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint. */
+                flagConfigEtag?: string;
+                /** @description Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint. */
+                flagConfigLastModified?: string;
+            };
+            header?: {
+                /** @description Weak comparison of listed entity tags. A wildcard counts as a non-match. */
+                "If-None-Match"?: string;
+            };
+            path: {
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfrepPublicRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Private; max-age is configured by the operator. */
+                    "Cache-Control"?: string;
+                    /** @description Authorization */
+                    Vary?: string;
+                    /** @description SHA-256 of the exact canonical response bytes. */
+                    ETag?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepBulkEvaluation"];
+                };
+            };
+            /** @description Not Modified: the copy the caller holds is current */
+            304: {
+                headers: {
+                    /** @description Private; max-age is configured by the operator. */
+                    "Cache-Control"?: string;
+                    /** @description Authorization */
+                    Vary?: string;
+                    /** @description SHA-256 of the exact canonical response bytes. */
+                    ETag?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Success */
+            400: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepBulkFailure"];
+                };
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `unsupported-media-type`. */
+            415: {
+                headers: {
+                    /** @description The media type a body is taken in. */
+                    Accept?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unsupported-media-type";
+                    };
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Success */
+            500: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepGeneralError"];
+                };
+            };
+        };
+    };
+    evaluatePublicAppConfigFlag: {
+        parameters: {
+            query?: {
+                /** @description Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint. */
+                flagConfigEtag?: string;
+                /** @description Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint. */
+                flagConfigLastModified?: string;
+            };
+            header?: never;
+            path: {
+                client_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfrepPublicRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Private; max-age is configured by the operator. */
+                    "Cache-Control"?: string;
+                    /** @description Authorization */
+                    Vary?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepEvaluation"];
+                };
+            };
+            /** @description Success */
+            400: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepEvaluationFailure"];
+                };
+            };
+            /** @description The flag is absent or private; an unavailable application, or app configuration turned off, is answered with a problem document. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                    "application/json": components["schemas"]["OfrepFlagNotFound"];
+                };
+            };
+            /** @description Refused: `unsupported-media-type`. */
+            415: {
+                headers: {
+                    /** @description The media type a body is taken in. */
+                    Accept?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unsupported-media-type";
+                    };
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Success */
+            500: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepGeneralError"];
+                };
+            };
+        };
+    };
+    evaluateMemberAppConfigFlags: {
+        parameters: {
+            query?: {
+                /** @description Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint. */
+                flagConfigEtag?: string;
+                /** @description Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint. */
+                flagConfigLastModified?: string;
+            };
+            header?: {
+                /** @description Weak comparison of listed entity tags. A wildcard counts as a non-match. */
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfrepMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Private; max-age is configured by the operator. */
+                    "Cache-Control"?: string;
+                    /** @description Authorization */
+                    Vary?: string;
+                    /** @description SHA-256 of the exact canonical response bytes. */
+                    ETag?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepBulkEvaluation"];
+                };
+            };
+            /** @description Not Modified: the copy the caller holds is current */
+            304: {
+                headers: {
+                    /** @description Private; max-age is configured by the operator. */
+                    "Cache-Control"?: string;
+                    /** @description Authorization */
+                    Vary?: string;
+                    /** @description SHA-256 of the exact canonical response bytes. */
+                    ETag?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Success */
+            400: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepBulkFailure"];
+                };
+            };
+            /** @description Refused: `unauthenticated`, `invalid-token`. */
+            401: {
+                headers: {
+                    /** @description The Bearer challenge for this API's realm. */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unauthenticated" | "https://appsolutely.io/problems/invalid-token";
+                    };
+                };
+            };
+            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`. */
+            403: {
+                headers: {
+                    /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/forbidden";
+                    };
+                };
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `unsupported-media-type`. */
+            415: {
+                headers: {
+                    /** @description The media type a body is taken in. */
+                    Accept?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unsupported-media-type";
+                    };
+                };
+            };
+            /** @description Refused: `mode-from-credential`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/mode-from-credential";
+                    };
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Success */
+            500: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepGeneralError"];
+                };
+            };
+            /** @description Refused: `standing-unavailable`, `temporarily-unavailable`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/standing-unavailable" | "https://appsolutely.io/problems/temporarily-unavailable";
+                    };
+                };
+            };
+        };
+    };
+    evaluateMemberAppConfigFlag: {
+        parameters: {
+            query?: {
+                /** @description Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint. */
+                flagConfigEtag?: string;
+                /** @description Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint. */
+                flagConfigLastModified?: string;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfrepMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Private; max-age is configured by the operator. */
+                    "Cache-Control"?: string;
+                    /** @description Authorization */
+                    Vary?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepEvaluation"];
+                };
+            };
+            /** @description Success */
+            400: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepEvaluationFailure"];
+                };
+            };
+            /** @description Refused: `unauthenticated`, `invalid-token`. */
+            401: {
+                headers: {
+                    /** @description The Bearer challenge for this API's realm. */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unauthenticated" | "https://appsolutely.io/problems/invalid-token";
+                    };
+                };
+            };
+            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`. */
+            403: {
+                headers: {
+                    /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/forbidden";
+                    };
+                };
+            };
+            /** @description The flag is absent; while app configuration is off, a problem document answers instead. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                    "application/json": components["schemas"]["OfrepFlagNotFound"];
+                };
+            };
+            /** @description Refused: `unsupported-media-type`. */
+            415: {
+                headers: {
+                    /** @description The media type a body is taken in. */
+                    Accept?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unsupported-media-type";
+                    };
+                };
+            };
+            /** @description Refused: `mode-from-credential`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/mode-from-credential";
+                    };
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Success */
+            500: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfrepGeneralError"];
+                };
+            };
+            /** @description Refused: `standing-unavailable`, `temporarily-unavailable`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/standing-unavailable" | "https://appsolutely.io/problems/temporarily-unavailable";
                     };
                 };
             };
@@ -6554,6 +8129,118 @@ export interface operations {
             };
         };
     };
+    getDistributionStringBundle: {
+        parameters: {
+            query?: {
+                version?: string | null;
+                app_version?: string | null;
+            };
+            header?: {
+                /** @description The `ETag` of the copy the caller holds; when it is still current the answer is `304` with no body (RFC 9110, section 13.1.2). */
+                "If-None-Match"?: string;
+            };
+            path: {
+                distribution: string;
+                locale: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description The version of the answer, to send back in `If-None-Match`. */
+                    ETag?: string;
+                    /** @description How long the caller may keep the answer before asking again. */
+                    "Cache-Control"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppStringBundle"];
+                };
+            };
+            /** @description Not Modified: the copy the caller holds is current */
+            304: {
+                headers: {
+                    /** @description The version of the answer, to send back in `If-None-Match`. */
+                    ETag?: string;
+                    /** @description How long the caller may keep the answer before asking again. */
+                    "Cache-Control"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `validation-failed`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ValidationProblem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/validation-failed";
+                    };
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Refused: `setup-incomplete`. No `Retry-After` is sent on `setup-incomplete`. */
+            503: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/setup-incomplete";
+                    };
+                };
+            };
+        };
+    };
     listBackendEntitlements: {
         parameters: {
             query?: {
@@ -7194,6 +8881,127 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
                         type?: "https://appsolutely.io/problems/standing-unavailable";
+                    };
+                };
+            };
+        };
+    };
+    deleteFormEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused: `unauthenticated`, `invalid-token`. */
+            401: {
+                headers: {
+                    /** @description The Bearer challenge for this API's realm. */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unauthenticated" | "https://appsolutely.io/problems/invalid-token";
+                    };
+                };
+            };
+            /** @description Refused: `wrong-audience`, `insufficient-scope`, `forbidden`. */
+            403: {
+                headers: {
+                    /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/forbidden";
+                    };
+                };
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `mode-from-credential`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/mode-from-credential";
+                    };
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Refused: `standing-unavailable`, `temporarily-unavailable`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before asking again. On `temporarily-unavailable`: The refused attempt deleted nothing. Wait this long and send the same deletion again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/standing-unavailable" | "https://appsolutely.io/problems/temporarily-unavailable";
                     };
                 };
             };
@@ -8206,6 +10014,504 @@ export interface operations {
             };
         };
     };
+    updateMeAnalyticsConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMeAnalyticsConsentPayload"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsConsentAnswer"];
+                };
+            };
+            /** @description Refused: `unauthenticated`, `invalid-token`. */
+            401: {
+                headers: {
+                    /** @description The Bearer challenge for this API's realm. */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unauthenticated" | "https://appsolutely.io/problems/invalid-token";
+                    };
+                };
+            };
+            /** @description Refused: `wrong-audience`, `account-suspended`, `account-deletion-pending`, `forbidden`. */
+            403: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/forbidden";
+                    };
+                };
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `analytics-store-mismatch`, `analytics-deletion-open`. */
+            409: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/analytics-store-mismatch" | "https://appsolutely.io/problems/analytics-deletion-open";
+                    };
+                };
+            };
+            /** @description Refused: `unsupported-media-type`. */
+            415: {
+                headers: {
+                    /** @description The media type a body is taken in. */
+                    Accept?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unsupported-media-type";
+                    };
+                };
+            };
+            /** @description Refused: `validation-failed`, `mode-from-credential`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & ({
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/validation-failed" | "https://appsolutely.io/problems/mode-from-credential";
+                    } & ((components["schemas"]["ValidationProblem"] & {
+                        /** @constant */
+                        type?: "https://appsolutely.io/problems/validation-failed";
+                    }) | {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/mode-from-credential";
+                    }));
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Refused: `standing-unavailable`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/standing-unavailable";
+                    };
+                };
+            };
+        };
+    };
+    getMeAnalyticsConsentText: {
+        parameters: {
+            query?: {
+                locale?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsConsentText"];
+                };
+            };
+            /** @description Refused: `unauthenticated`, `invalid-token`. */
+            401: {
+                headers: {
+                    /** @description The Bearer challenge for this API's realm. */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unauthenticated" | "https://appsolutely.io/problems/invalid-token";
+                    };
+                };
+            };
+            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`. */
+            403: {
+                headers: {
+                    /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/forbidden";
+                    };
+                };
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `analytics-store-mismatch`, `analytics-consent-text-unavailable`. */
+            409: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/analytics-store-mismatch" | "https://appsolutely.io/problems/analytics-consent-text-unavailable";
+                    };
+                };
+            };
+            /** @description Refused: `validation-failed`, `mode-from-credential`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & ({
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/validation-failed" | "https://appsolutely.io/problems/mode-from-credential";
+                    } & ((components["schemas"]["ValidationProblem"] & {
+                        /** @constant */
+                        type?: "https://appsolutely.io/problems/validation-failed";
+                    }) | {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/mode-from-credential";
+                    }));
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Refused: `standing-unavailable`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/standing-unavailable";
+                    };
+                };
+            };
+        };
+    };
+    createMeAnalyticsLink: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A create a retry could repeat takes an `Idempotency-Key` header: a structured-field String or a bare token of 1 to 255 characters once unquoted, at most 512 on the wire (a String with every character escaped), chosen by the client per request. The same key with the same request answers the first outcome again, with `Idempotent-Replayed: true`; with a different request it is refused. A duplicate sent while the first is still running is answered `409` `idempotency-key-in-use` with `Retry-After` at once and should be sent again once the first has finished, as is a request whose key is free but could not be claimed within 20 seconds; a create whose own write waits on a lock longer than the database allows a statement is answered `503` `temporarily-unavailable` with `Retry-After` at once, without being run again. Neither spends the key. A key is honoured for 24 hours, then is a new key. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoreMeAnalyticsLinkPayload"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description `true` on an answer repeated for a request sent again under the same key. */
+                    "Idempotent-Replayed"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsLink"];
+                };
+            };
+            /** @description Refused: `idempotency-key-required`, `idempotency-key-invalid`. */
+            400: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/idempotency-key-required" | "https://appsolutely.io/problems/idempotency-key-invalid";
+                    };
+                };
+            };
+            /** @description Refused: `unauthenticated`, `invalid-token`. */
+            401: {
+                headers: {
+                    /** @description The Bearer challenge for this API's realm. */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unauthenticated" | "https://appsolutely.io/problems/invalid-token";
+                    };
+                };
+            };
+            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`. */
+            403: {
+                headers: {
+                    /** @description `true` on an answer repeated for a request sent again under the same key. */
+                    "Idempotent-Replayed"?: string;
+                    /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/forbidden";
+                    };
+                };
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    /** @description `true` on an answer repeated for a request sent again under the same key. */
+                    "Idempotent-Replayed"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `idempotency-key-in-use`, `analytics-store-mismatch`, `analytics-consent-required`, `analytics-deletion-open`. */
+            409: {
+                headers: {
+                    /** @description `true` on an answer repeated for a request sent again under the same key. */
+                    "Idempotent-Replayed"?: string;
+                    /** @description On `idempotency-key-in-use`: seconds to wait before sending the request again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/idempotency-key-in-use" | "https://appsolutely.io/problems/analytics-store-mismatch" | "https://appsolutely.io/problems/analytics-consent-required" | "https://appsolutely.io/problems/analytics-deletion-open";
+                    };
+                };
+            };
+            /** @description Refused: `unsupported-media-type`. */
+            415: {
+                headers: {
+                    /** @description The media type a body is taken in. */
+                    Accept?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unsupported-media-type";
+                    };
+                };
+            };
+            /** @description Refused: `validation-failed`, `mode-from-credential`, `idempotency-key-reused`, `analytics-anonymous-id-taken`. */
+            422: {
+                headers: {
+                    /** @description `true` on an answer repeated for a request sent again under the same key. */
+                    "Idempotent-Replayed"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & ({
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/validation-failed" | "https://appsolutely.io/problems/mode-from-credential" | "https://appsolutely.io/problems/idempotency-key-reused" | "https://appsolutely.io/problems/analytics-anonymous-id-taken";
+                    } & ((components["schemas"]["ValidationProblem"] & {
+                        /** @constant */
+                        type?: "https://appsolutely.io/problems/validation-failed";
+                    }) | {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/mode-from-credential" | "https://appsolutely.io/problems/idempotency-key-reused" | "https://appsolutely.io/problems/analytics-anonymous-id-taken";
+                    }));
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Refused: `standing-unavailable`, `temporarily-unavailable`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/standing-unavailable" | "https://appsolutely.io/problems/temporarily-unavailable";
+                    };
+                };
+            };
+        };
+    };
     listMeAnnouncements: {
         parameters: {
             query?: never;
@@ -9103,7 +11409,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `deletion-needs-interactive-sign-in`, `deletion-refused-in-test-mode`. */
+            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `deletion-needs-interactive-sign-in`, `deletion-refused-in-test-mode`, `email-verification-required`. */
             403: {
                 headers: {
                     /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
@@ -9116,7 +11422,9 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
-                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/deletion-needs-interactive-sign-in" | "https://appsolutely.io/problems/deletion-refused-in-test-mode";
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/deletion-needs-interactive-sign-in" | "https://appsolutely.io/problems/deletion-refused-in-test-mode" | "https://appsolutely.io/problems/email-verification-required";
+                        /** @description On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable. */
+                        verify_url?: string | null;
                     };
                 };
             };
@@ -11043,7 +13351,7 @@ export interface operations {
             /** @description Refused: `standing-unavailable`, `temporarily-unavailable`. */
             503: {
                 headers: {
-                    /** @description Seconds to wait before asking again. */
+                    /** @description Seconds to wait before asking again. On `temporarily-unavailable`: While billing on the site is paused, the request has spent its `Idempotency-Key`, since the switch may already have stopped the payment it leaves. Wait this long, read the order, and send the switch with a new key. */
                     "Retry-After"?: string;
                     /** @description `true` on an answer repeated for a request sent again under the same key. */
                     "Idempotent-Replayed"?: string;
@@ -19838,6 +22146,407 @@ export interface operations {
             };
         };
     };
+    listMeSessions: {
+        parameters: {
+            query?: {
+                limit?: number | null;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberSignInPage"];
+                };
+            };
+            /** @description Refused: `unauthenticated`, `invalid-token`. */
+            401: {
+                headers: {
+                    /** @description The Bearer challenge for this API's realm. */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unauthenticated" | "https://appsolutely.io/problems/invalid-token";
+                    };
+                };
+            };
+            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`. */
+            403: {
+                headers: {
+                    /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending";
+                    };
+                };
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `validation-failed`, `invalid-cursor`, `mode-from-credential`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & ({
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/validation-failed" | "https://appsolutely.io/problems/invalid-cursor" | "https://appsolutely.io/problems/mode-from-credential";
+                    } & ((components["schemas"]["ValidationProblem"] & {
+                        /** @constant */
+                        type?: "https://appsolutely.io/problems/validation-failed";
+                    }) | {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/invalid-cursor" | "https://appsolutely.io/problems/mode-from-credential";
+                    }));
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Refused: `standing-unavailable`, `temporarily-unavailable`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/standing-unavailable" | "https://appsolutely.io/problems/temporarily-unavailable";
+                    };
+                };
+            };
+        };
+    };
+    "end-othersMeSession": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndOtherSessionsPayload"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused: `unauthenticated`, `invalid-token`, `insufficient-user-authentication`. */
+            401: {
+                headers: {
+                    /** @description On `insufficient-user-authentication`: the Bearer challenge carries error="insufficient_user_authentication" and max_age, the seconds of recent authentication this installation requires (RFC 9470). Authorize with prompt=login and the challenged max_age. Other authentication refusals carry this API’s Bearer challenge. */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unauthenticated" | "https://appsolutely.io/problems/invalid-token" | "https://appsolutely.io/problems/insufficient-user-authentication";
+                    };
+                };
+            };
+            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `email-verification-required`. */
+            403: {
+                headers: {
+                    /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/email-verification-required";
+                        /** @description On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable. */
+                        verify_url?: string | null;
+                    };
+                };
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `unsupported-media-type`. */
+            415: {
+                headers: {
+                    /** @description The media type a body is taken in. */
+                    Accept?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unsupported-media-type";
+                    };
+                };
+            };
+            /** @description Refused: `validation-failed`, `mode-from-credential`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & ({
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/validation-failed" | "https://appsolutely.io/problems/mode-from-credential";
+                    } & ((components["schemas"]["ValidationProblem"] & {
+                        /** @constant */
+                        type?: "https://appsolutely.io/problems/validation-failed";
+                    }) | {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/mode-from-credential";
+                    }));
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Refused: `standing-unavailable`, `temporarily-unavailable`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/standing-unavailable" | "https://appsolutely.io/problems/temporarily-unavailable";
+                    };
+                };
+            };
+        };
+    };
+    deleteMeSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused: `unauthenticated`, `invalid-token`. */
+            401: {
+                headers: {
+                    /** @description The Bearer challenge for this API's realm. */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/unauthenticated" | "https://appsolutely.io/problems/invalid-token";
+                    };
+                };
+            };
+            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `email-verification-required`. */
+            403: {
+                headers: {
+                    /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
+                    "WWW-Authenticate"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/email-verification-required";
+                        /** @description On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable. */
+                        verify_url?: string | null;
+                    };
+                };
+            };
+            /** @description Refused: `not-found`. */
+            404: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/not-found";
+                    };
+                };
+            };
+            /** @description Refused: `mode-from-credential`. */
+            422: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/mode-from-credential";
+                    };
+                };
+            };
+            /** @description Refused: `rate-limited`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/rate-limited";
+                    };
+                };
+            };
+            /** @description Refused: `standing-unavailable`, `temporarily-unavailable`. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before asking again. */
+                    "Retry-After"?: string;
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "X-Request-Id": components["headers"]["X-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] & {
+                        /** @enum {unknown} */
+                        type?: "https://appsolutely.io/problems/standing-unavailable" | "https://appsolutely.io/problems/temporarily-unavailable";
+                    };
+                };
+            };
+        };
+    };
     intentsMeStorePurchase: {
         parameters: {
             query?: never;
@@ -20536,7 +23245,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`. */
+            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `email-verification-required`, `forbidden`. */
             403: {
                 headers: {
                     /** @description `true` on an answer repeated for a request sent again under the same key. */
@@ -20551,7 +23260,9 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
-                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/forbidden";
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/email-verification-required" | "https://appsolutely.io/problems/forbidden";
+                        /** @description On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable. */
+                        verify_url?: string | null;
                     };
                 };
             };
@@ -20731,7 +23442,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`. */
+            /** @description Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `email-verification-required`, `forbidden`. */
             403: {
                 headers: {
                     /** @description `true` on an answer repeated for a request sent again under the same key. */
@@ -20746,7 +23457,9 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
-                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/forbidden";
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/email-verification-required" | "https://appsolutely.io/problems/forbidden";
+                        /** @description On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable. */
+                        verify_url?: string | null;
                     };
                 };
             };
@@ -20914,6 +23627,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
                         type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/account-suspended" | "https://appsolutely.io/problems/account-deletion-pending" | "https://appsolutely.io/problems/email-verification-required";
+                        /** @description On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable. */
+                        verify_url?: string | null;
                     };
                 };
             };
@@ -26609,7 +29324,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Refused: `wrong-audience`, `insufficient-scope`, `forbidden`. */
+            /** @description Refused: `wrong-audience`, `insufficient-scope`. */
             403: {
                 headers: {
                     /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
@@ -26622,7 +29337,7 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
-                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/forbidden";
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope";
                     };
                 };
             };
@@ -26749,7 +29464,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Refused: `wrong-audience`, `insufficient-scope`, `forbidden`. */
+            /** @description Refused: `wrong-audience`, `insufficient-scope`. */
             403: {
                 headers: {
                     /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
@@ -26762,7 +29477,7 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
-                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/forbidden";
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope";
                     };
                 };
             };
@@ -26909,11 +29624,9 @@ export interface operations {
                     };
                 };
             };
-            /** @description Refused: `wrong-audience`, `insufficient-scope`, `forbidden`. */
+            /** @description Refused: `wrong-audience`, `insufficient-scope`. */
             403: {
                 headers: {
-                    /** @description `true` on an answer repeated for a request sent again under the same key. */
-                    "Idempotent-Replayed"?: string;
                     /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
                     "WWW-Authenticate"?: string;
                     RateLimit: components["headers"]["RateLimit"];
@@ -26924,7 +29637,7 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
-                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/forbidden";
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope";
                     };
                 };
             };
@@ -27074,7 +29787,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Refused: `wrong-audience`, `insufficient-scope`, `forbidden`. */
+            /** @description Refused: `wrong-audience`, `insufficient-scope`. */
             403: {
                 headers: {
                     /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
@@ -27087,7 +29800,7 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
-                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/forbidden";
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope";
                     };
                 };
             };
@@ -27239,7 +29952,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Refused: `wrong-audience`, `insufficient-scope`, `forbidden`. */
+            /** @description Refused: `wrong-audience`, `insufficient-scope`. */
             403: {
                 headers: {
                     /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
@@ -27252,7 +29965,7 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
-                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/forbidden";
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope";
                     };
                 };
             };
@@ -27398,7 +30111,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Refused: `wrong-audience`, `insufficient-scope`, `forbidden`. */
+            /** @description Refused: `wrong-audience`, `insufficient-scope`. */
             403: {
                 headers: {
                     /** @description Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1). */
@@ -27411,7 +30124,7 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"] & {
                         /** @enum {unknown} */
-                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope" | "https://appsolutely.io/problems/forbidden";
+                        type?: "https://appsolutely.io/problems/wrong-audience" | "https://appsolutely.io/problems/insufficient-scope";
                     };
                 };
             };
@@ -27560,6 +30273,20 @@ export interface operations {
                     "application/json": components["schemas"]["OAuthError"];
                 };
             };
+            /** @description While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description While aio.oidc.enabled is off and the site serves pages, the site's page route matches the path and answers only reads. */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Request budget exhausted; retry after the indicated delay. */
             429: {
                 headers: {
@@ -27588,6 +30315,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OpenIdJsonWebKeySet"];
                 };
+            };
+            /** @description While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -27635,6 +30369,20 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OAuthRevocationError"];
                 };
+            };
+            /** @description While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description While aio.oidc.enabled is off and the site serves pages, the site's page route matches the path and answers only reads. */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Request budget exhausted; retry after the indicated delay. */
             429: {
@@ -27727,6 +30475,20 @@ export interface operations {
                     "application/json": components["schemas"]["OAuthError"];
                 };
             };
+            /** @description While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description While aio.oidc.enabled is off and the site serves pages, the site's page route matches the path and answers only reads. */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Request budget exhausted; retry after the indicated delay. */
             429: {
                 headers: {
@@ -27773,6 +30535,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OAuthUserInfoError"];
                 };
+            };
+            /** @description While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Application standing unavailable: error is temporarily_unavailable. */
             503: {
@@ -29270,10 +32039,12 @@ export const keyedOperations = {
     "DELETE /api/v1/me/organisations/{organisation}/members/{membership}/admin": true,
     "DELETE /api/v1/me/organisations/{organisation}/members/{membership}/roles/{key}": true,
     "DELETE /api/v1/me/organisations/{organisation}/seats/{seat}": true,
+    "POST /api/v1/analytics/batch": true,
     "POST /api/v1/checkout-sessions": true,
     "POST /api/v1/deliveries/{event}/redeliveries": true,
     "POST /api/v1/fulfilments": true,
     "POST /api/v1/me/addresses": true,
+    "POST /api/v1/me/analytics/link": true,
     "POST /api/v1/me/checkout-sessions": true,
     "POST /api/v1/me/deletion": true,
     "POST /api/v1/me/orders/{id}/payment-method": true,
@@ -29314,6 +32085,7 @@ export const keyedOperations = {
 } as const;
 
 export const notModifiedOperations = {
+    "GET /api/v1/distributions/{distribution}/strings/{locale}": true,
     "GET /api/v1/me": true,
     "GET /api/v1/me/entitlements": true,
     "GET /api/v1/me/messages": true,
@@ -29322,5 +32094,7 @@ export const notModifiedOperations = {
     "GET /api/v1/reference-data/address/areas": true,
     "GET /api/v1/reference-data/address/countries": true,
     "GET /api/v1/reference-data/address/formats": true,
-    "GET /api/v1/reference-data/address/postal-codes": true
+    "GET /api/v1/reference-data/address/postal-codes": true,
+    "POST /api/v1/app-config/apps/{client_id}/ofrep/v1/evaluate/flags": true,
+    "POST /api/v1/app-config/member/ofrep/v1/evaluate/flags": true
 } as const;

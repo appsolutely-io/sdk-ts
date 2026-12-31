@@ -38,7 +38,7 @@ export async function publishChecked(
     const { name, versions } = packages[index]!;
     if (!versions.has(version)) return true;
     if (versions.get(version) !== integrity) {
-      throw new Error(`npm integrity for ${name}@${version} does not match the checked tarball. ${RETRY_ADVICE}`);
+      throw new Error(`npm integrity for ${name}@${version} does not match the checked tarball. ${RETRY_ADVICE}.`);
     }
     console.log(`Skipping ${name}@${version}: the checked tarball is already published.`);
     return false;

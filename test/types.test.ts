@@ -26,6 +26,8 @@ import {
   type InboxChangeFeed,
   type MessagePreferenceList,
   type MemberDeletionAccepted,
+  type MemberSignInPage,
+  type MagicLinkTokenPayload,
   type RealtimeEvents,
   type AddressCountryPage,
   type UserAddress,
@@ -157,6 +159,15 @@ export type AdoptedContractChecks = [
   Assert<Equal<Data<typeof inboxChanges>, InboxChangeFeed>>,
   Assert<Equal<Data<typeof preferences>, MessagePreferenceList>>,
   Assert<Equal<Data<typeof deletion>, MemberDeletionAccepted>>,
+  Assert<Equal<operations['listMeSessions']['responses'][200]['content']['application/json'], MemberSignInPage>>,
+  Assert<Equal<MagicLinkTokenPayload['factor'], string | null | undefined>>,
+  Assert<Equal<OrderPaidEvent['data']['owner_erased'], true | undefined>>,
+  Assert<
+    Equal<
+      operations['createMeTrial']['responses'][403]['content']['application/problem+json']['verify_url'],
+      string | null | undefined
+    >
+  >,
   Assert<Equal<Data<typeof switchPayment>, Order>>,
   Assert<Equal<Data<typeof realtimeEvents>, RealtimeEvents>>,
   Assert<Equal<Data<typeof addressCountries>, AddressCountryPage>>,
@@ -193,6 +204,37 @@ export async function conditionalDataRequiresPresence(): Promise<void> {
   if (!product.error) {
     const id: string = product.data.id;
     void id;
+  }
+  const memberPath = '/api/v1/app-config/member/ofrep/v1/evaluate/flags';
+  const memberInit = { body: { context: {} } };
+  const publicPath = '/api/v1/app-config/apps/{client_id}/ofrep/v1/evaluate/flags';
+  const publicInit = { params: { path: { client_id: 'app' } }, body: { context: { targetingKey: 'visitor' } } };
+  const member = await client.POST(memberPath, memberInit);
+  const viaRequest = await client.request('post', memberPath, memberInit);
+  const visitor = await client.POST(publicPath, publicInit);
+  const publicRequest = await client.request('post', publicPath, publicInit);
+  if (!member.error) {
+    // @ts-expect-error a conditional member evaluation can return no representation
+    member.data.flags;
+  }
+  if (!visitor.error) {
+    // @ts-expect-error a conditional public evaluation can return no representation
+    visitor.data.flags;
+  }
+  if (!viaRequest.error) {
+    // @ts-expect-error request preserves the member operation's bodyless result
+    viaRequest.data.flags;
+  }
+  if (!publicRequest.error) {
+    // @ts-expect-error request preserves the public operation's bodyless result
+    publicRequest.data.flags;
+  }
+  if (member.data !== undefined) member.data.flags;
+  if (visitor.data !== undefined) visitor.data.flags;
+  const direct = await deletion();
+  if (!direct.error) {
+    const receipt: MemberDeletionAccepted = direct.data;
+    void receipt;
   }
   const written = await client.request('post', '/api/v1/me/deletion');
   if (!written.error) {

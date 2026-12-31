@@ -21,18 +21,25 @@ tags:
   - name: address-countries
   - name: address-formats
   - name: address-postal-codes
+  - name: analytics
   - name: announcements
+  - name: app-config
   - name: backend-entitlements
   - name: backend-member-messages
   - name: backend-organisation-roles
   - name: checkout-sessions
   - name: client
   - name: deliveries
+  - name: distribution-string-bundles
   - name: feature-keys
+  - name: form-entries
   - name: fulfilments
   - name: magic-link
   - name: me
   - name: me-addresses
+  - name: me-analytics-consent
+  - name: me-analytics-consent-text
+  - name: me-analytics-link
   - name: me-announcements
   - name: me-billing-entry
   - name: me-checkout-sessions
@@ -62,6 +69,7 @@ tags:
   - name: me-push-devices
   - name: me-realtime
   - name: me-referral
+  - name: me-sessions
   - name: me-store-purchases
   - name: me-subscriptions
   - name: me-trials
@@ -88,13 +96,15 @@ paths:
       tags:
         - OAuth
       summary: 'Discover OpenID endpoints and supported capabilities'
-      description: 'Requires aio.oidc.enabled. See https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata .'
+      description: 'Requires aio.oidc.enabled; while it is off this operation answers 404 and does nothing. See https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata .'
       responses:
         200:
           description: 'OpenID Provider metadata.'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OpenIdConfiguration' }
+        404:
+          description: 'While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address.'
       x-aio-requires: oidc
   '/api/distribution-version/{distribution}':
     get:
@@ -161,6 +171,138 @@ paths:
         404:
           description: 'The target, channel, current version or system version is invalid or was supplied blank. The unversioned route uses the application error response.'
       description: 'The floor is the lower of the one the operator set and the newest build this client can install. A self-updating client must send this request with the same context as its update request: its current version and its system version. Without a system version a build counts when its minimum system version is none, or at or below the baseline: the lowest minimum that the build named by current_version declared (none when it declared none or is not recorded). Without current_version either, only builds that declare no minimum count. The hint to upgrade the system never raises the floor.'
+  /api/forms/entries:
+    get:
+      operationId: listFormEntries
+      tags:
+        - form-entries
+      summary: 'List form entries'
+      description: "Pull non-spam entries of one form, newest first, using that form's own bearer token. This unversioned endpoint is included for integration discovery and retains its own lifecycle independently of /api/v1. It accepts either trailing-slash spelling and never accepts a token in the query string. A form without an API token refuses every caller. This read token grants no deletion permission."
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type:
+              - integer
+              - 'null'
+            minimum: 1
+            maximum: 100
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type:
+              - string
+              - 'null'
+            maxLength: 2048
+        - name: form_slug
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 255
+        - name: from_date
+          in: query
+          required: false
+          schema:
+            type:
+              - string
+              - 'null'
+            format: date
+        - name: to_date
+          in: query
+          required: false
+          schema:
+            type:
+              - string
+              - 'null'
+            format: date
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FormEntryPage' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        401:
+          description: 'Refused: `unauthenticated`, `invalid-token`.'
+          headers:
+            WWW-Authenticate:
+              description: "The Bearer challenge for this API's realm."
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
+        404:
+          description: 'Refused: `not-found`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        422:
+          description: 'Refused: `validation-failed`, `invalid-cursor`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/validation-failed', 'https://appsolutely.io/problems/invalid-cursor'] } }, oneOf: [{ allOf: [{ $ref: '#/components/schemas/ValidationProblem' }, { properties: { type: { const: 'https://appsolutely.io/problems/validation-failed' } } }] }, { properties: { type: { enum: ['https://appsolutely.io/problems/invalid-cursor'] } } }] }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+      security:
+        - formEntryBearer: []
+      x-aio-retry:
+        retry_on:
+          - 429
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+      x-aio-cursor:
+        kind: page
+        request: cursor
+        response: next_cursor
+        end: absent
+        restart:
+          status: 422
+          type: 'https://appsolutely.io/problems/invalid-cursor'
   '/api/tauri/updates/{distribution}/{target}/{version}':
     get:
       operationId: getTauriUpdate
@@ -275,6 +417,314 @@ paths:
         problem_types:
           429:
             - 'https://appsolutely.io/problems/rate-limited'
+  /api/v1/analytics/anonymous-withdrawal:
+    post:
+      operationId: withdrawAnalyticsAnonymousId
+      tags:
+        - analytics
+      summary: 'Withdraw analytics'
+      description: "Withdraw what a device sent under its anonymous id while no member was signed in: nothing more is taken under the id, events still waiting are dropped, and what was sent is deleted from the analytics provider. An unknown id and an id no member is linked to are both answered `202`, so the answer does not say whether the id was ever seen; the app generates a new id before it sends again with a new opt-in. An id linked to a member is the member's to withdraw, signed in, and is refused. Works whatever the analytics sink is now."
+      responses:
+        202:
+          description: Accepted
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        409:
+          description: 'Refused: `analytics-anonymous-id-linked`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/analytics-anonymous-id-linked'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        413:
+          description: 'Refused: `payload-too-large`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/payload-too-large'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        415:
+          description: 'Refused: `unsupported-media-type`.'
+          headers:
+            Accept:
+              description: 'The media type a body is taken in.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unsupported-media-type'] } } }] }
+        422:
+          description: 'Refused: `validation-failed`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/ValidationProblem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/validation-failed'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        503:
+          description: 'Refused: `temporarily-unavailable`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/temporarily-unavailable'] } } }] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreAnalyticsAnonymousWithdrawalPayload'
+      x-aio-retry:
+        retry_on:
+          - 429
+          - 503
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+          503:
+            - 'https://appsolutely.io/problems/temporarily-unavailable'
+  /api/v1/analytics/batch:
+    post:
+      operationId: batchAnalytics
+      tags:
+        - analytics
+      summary: 'Batch analytics'
+      description: 'Requires aio.analytics.sink to name a sink other than none; under none this operation answers 404 and does nothing. Accept a batch of usage events, sent with a member access token or under an anonymous id with the device opt-in, never both. Every event the batch does not cover is counted as dropped rather than refused, so the answer is `202` whatever was kept. Under an anonymous id the answer may tell the app that the id is retired (`opted_out`: stop until asked again; `rotated`: use a new id), that its opt-in has lapsed, and which id to use from now on. A keyed answer is kept for 24 hours; a resend after that runs as a new request.'
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'A create a retry could repeat takes an `Idempotency-Key` header: a structured-field String or a bare token of 1 to 255 characters once unquoted, at most 512 on the wire (a String with every character escaped), chosen by the client per request. The same key with the same request answers the first outcome again, with `Idempotent-Replayed: true`; with a different request it is refused. A duplicate sent while the first is still running is answered `409` `idempotency-key-in-use` with `Retry-After` at once and should be sent again once the first has finished, as is a request whose key is free but could not be claimed within 20 seconds; a create whose own write waits on a lock longer than the database allows a statement is answered `503` `temporarily-unavailable` with `Retry-After` at once, without being run again. Neither spends the key. A key is honoured for 24 hours, then is a new key.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 512
+      responses:
+        202:
+          description: Accepted
+          headers:
+            Idempotent-Replayed:
+              description: '`true` on an answer repeated for a request sent again under the same key.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsBatchAnswer' }
+        400:
+          description: 'Refused: `idempotency-key-required`, `idempotency-key-invalid`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/idempotency-key-required', 'https://appsolutely.io/problems/idempotency-key-invalid'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        403:
+          description: 'Refused: `forbidden`.'
+          headers:
+            Idempotent-Replayed:
+              description: '`true` on an answer repeated for a request sent again under the same key.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/forbidden'] } } }] }
+        404:
+          description: 'Refused: `not-found`.'
+          headers:
+            Idempotent-Replayed:
+              description: '`true` on an answer repeated for a request sent again under the same key.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+        409:
+          description: 'Refused: `idempotency-key-in-use`, `analytics-store-mismatch`.'
+          headers:
+            Idempotent-Replayed:
+              description: '`true` on an answer repeated for a request sent again under the same key.'
+              schema: { type: string }
+            Retry-After:
+              description: 'On `idempotency-key-in-use`: seconds to wait before sending the request again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/idempotency-key-in-use', 'https://appsolutely.io/problems/analytics-store-mismatch'] } } }] }
+        413:
+          description: 'Refused: `payload-too-large`.'
+          headers:
+            Idempotent-Replayed:
+              description: '`true` on an answer repeated for a request sent again under the same key.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/payload-too-large'] } } }] }
+        415:
+          description: 'Refused: `unsupported-media-type`.'
+          headers:
+            Accept:
+              description: 'The media type a body is taken in.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unsupported-media-type'] } } }] }
+        422:
+          description: 'Refused: `validation-failed`, `idempotency-key-reused`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/validation-failed', 'https://appsolutely.io/problems/idempotency-key-reused'] } }, oneOf: [{ allOf: [{ $ref: '#/components/schemas/ValidationProblem' }, { properties: { type: { const: 'https://appsolutely.io/problems/validation-failed' } } }] }, { properties: { type: { enum: ['https://appsolutely.io/problems/idempotency-key-reused'] } } }] }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        503:
+          description: 'Refused: `temporarily-unavailable`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            Idempotent-Replayed:
+              description: '`true` on an answer repeated for a request sent again under the same key.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/temporarily-unavailable'] } } }] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreAnalyticsBatchPayload'
+      x-aio-idempotency:
+        header: Idempotency-Key
+        replayed_header: Idempotent-Replayed
+        retention_hours: 24
+        max_length: 255
+      x-aio-retry:
+        retry_on:
+          - 409
+          - 429
+          - 503
+        honour_retry_after: true
+        same_key: true
+        problem_types:
+          409:
+            - 'https://appsolutely.io/problems/idempotency-key-in-use'
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+          503:
+            - 'https://appsolutely.io/problems/temporarily-unavailable'
+      x-aio-requires: analytics
   /api/v1/announcements:
     get:
       operationId: listAnnouncements
@@ -331,6 +781,690 @@ paths:
           429:
             - 'https://appsolutely.io/problems/rate-limited'
       x-aio-requires: messaging
+  '/api/v1/app-config/apps/{client_id}/ofrep/v1/evaluate/flags':
+    post:
+      operationId: evaluatePublicAppConfigFlags
+      tags:
+        - app-config
+      summary: 'Evaluate configuration flags'
+      description: 'Requires aio.app_essentials.config.enabled; while it is off this operation answers 404 and does nothing. OFREP evaluation. Member identity is server-derived; before sign-in only explicitly public entries are returned. The default advertises no event streams. Bulk POST/304 follows OFREP, deliberately differing from RFC 9110 section 13.1.2.'
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: flagConfigEtag
+          in: query
+          required: false
+          description: 'Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint.'
+          schema:
+            type: string
+        - name: flagConfigLastModified
+          in: query
+          required: false
+          description: 'Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint.'
+          schema:
+            type: string
+        - name: If-None-Match
+          in: header
+          required: false
+          description: 'Weak comparison of listed entity tags. A wildcard counts as a non-match.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfrepPublicRequest'
+      responses:
+        200:
+          description: OK
+          headers:
+            Cache-Control:
+              description: 'Private; max-age is configured by the operator.'
+              schema: { type: string }
+            Vary:
+              description: Authorization
+              schema: { type: string }
+            ETag:
+              description: 'SHA-256 of the exact canonical response bytes.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepBulkEvaluation' }
+        304:
+          description: 'Not Modified: the copy the caller holds is current'
+          headers:
+            Cache-Control:
+              description: 'Private; max-age is configured by the operator.'
+              schema: { type: string }
+            Vary:
+              description: Authorization
+              schema: { type: string }
+            ETag:
+              description: 'SHA-256 of the exact canonical response bytes.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        400:
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepBulkFailure' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        404:
+          description: 'Refused: `not-found`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        415:
+          description: 'Refused: `unsupported-media-type`.'
+          headers:
+            Accept:
+              description: 'The media type a body is taken in.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unsupported-media-type'] } } }] }
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        500:
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepGeneralError' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+      x-aio-retry:
+        retry_on:
+          - 429
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+      x-aio-requires: app-config
+  '/api/v1/app-config/apps/{client_id}/ofrep/v1/evaluate/flags/{key}':
+    post:
+      operationId: evaluatePublicAppConfigFlag
+      tags:
+        - app-config
+      summary: 'Evaluate one configuration flag'
+      description: 'Requires aio.app_essentials.config.enabled; while it is off this operation answers 404 and does nothing. OFREP evaluation. Member identity is server-derived; before sign-in only explicitly public entries are returned. The default advertises no event streams. Bulk POST/304 follows OFREP, deliberately differing from RFC 9110 section 13.1.2.'
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: flagConfigEtag
+          in: query
+          required: false
+          description: 'Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint.'
+          schema:
+            type: string
+        - name: flagConfigLastModified
+          in: query
+          required: false
+          description: 'Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfrepPublicRequest'
+      responses:
+        200:
+          description: OK
+          headers:
+            Cache-Control:
+              description: 'Private; max-age is configured by the operator.'
+              schema: { type: string }
+            Vary:
+              description: Authorization
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepEvaluation' }
+        400:
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepEvaluationFailure' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        404:
+          description: 'The flag is absent or private; an unavailable application, or app configuration turned off, is answered with a problem document.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepFlagNotFound' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        415:
+          description: 'Refused: `unsupported-media-type`.'
+          headers:
+            Accept:
+              description: 'The media type a body is taken in.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unsupported-media-type'] } } }] }
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        500:
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepGeneralError' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+      x-aio-retry:
+        retry_on:
+          - 429
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+      x-aio-requires: app-config
+  /api/v1/app-config/member/ofrep/v1/evaluate/flags:
+    post:
+      operationId: evaluateMemberAppConfigFlags
+      tags:
+        - app-config
+      summary: 'Evaluate configuration flags'
+      description: 'Requires aio.app_essentials.config.enabled; while it is off this operation answers 404 and does nothing. OFREP evaluation. Member identity is server-derived; before sign-in only explicitly public entries are returned. The default advertises no event streams. Bulk POST/304 follows OFREP, deliberately differing from RFC 9110 section 13.1.2.'
+      parameters:
+        - name: flagConfigEtag
+          in: query
+          required: false
+          description: 'Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint.'
+          schema:
+            type: string
+        - name: flagConfigLastModified
+          in: query
+          required: false
+          description: 'Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint.'
+          schema:
+            type: string
+        - name: If-None-Match
+          in: header
+          required: false
+          description: 'Weak comparison of listed entity tags. A wildcard counts as a non-match.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfrepMemberRequest'
+      responses:
+        200:
+          description: OK
+          headers:
+            Cache-Control:
+              description: 'Private; max-age is configured by the operator.'
+              schema: { type: string }
+            Vary:
+              description: Authorization
+              schema: { type: string }
+            ETag:
+              description: 'SHA-256 of the exact canonical response bytes.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepBulkEvaluation' }
+        304:
+          description: 'Not Modified: the copy the caller holds is current'
+          headers:
+            Cache-Control:
+              description: 'Private; max-age is configured by the operator.'
+              schema: { type: string }
+            Vary:
+              description: Authorization
+              schema: { type: string }
+            ETag:
+              description: 'SHA-256 of the exact canonical response bytes.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        400:
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepBulkFailure' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        401:
+          description: 'Refused: `unauthenticated`, `invalid-token`.'
+          headers:
+            WWW-Authenticate:
+              description: "The Bearer challenge for this API's realm."
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
+        403:
+          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`.'
+          headers:
+            WWW-Authenticate:
+              description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/forbidden'] } } }] }
+        404:
+          description: 'Refused: `not-found`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        415:
+          description: 'Refused: `unsupported-media-type`.'
+          headers:
+            Accept:
+              description: 'The media type a body is taken in.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unsupported-media-type'] } } }] }
+        422:
+          description: 'Refused: `mode-from-credential`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/mode-from-credential'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        500:
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepGeneralError' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        503:
+          description: 'Refused: `standing-unavailable`, `temporarily-unavailable`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/standing-unavailable', 'https://appsolutely.io/problems/temporarily-unavailable'] } } }] }
+      security:
+        - bearerAuth: []
+      x-aio-retry:
+        retry_on:
+          - 429
+          - 503
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+          503:
+            - 'https://appsolutely.io/problems/standing-unavailable'
+      x-aio-requires: app-config
+  '/api/v1/app-config/member/ofrep/v1/evaluate/flags/{key}':
+    post:
+      operationId: evaluateMemberAppConfigFlag
+      tags:
+        - app-config
+      summary: 'Evaluate one configuration flag'
+      description: 'Requires aio.app_essentials.config.enabled; while it is off this operation answers 404 and does nothing. OFREP evaluation. Member identity is server-derived; before sign-in only explicitly public entries are returned. The default advertises no event streams. Bulk POST/304 follows OFREP, deliberately differing from RFC 9110 section 13.1.2.'
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: flagConfigEtag
+          in: query
+          required: false
+          description: 'Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint.'
+          schema:
+            type: string
+        - name: flagConfigLastModified
+          in: query
+          required: false
+          description: 'Accepted and ignored: the configuration version is always read from the primary, so it is never older than a hint.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfrepMemberRequest'
+      responses:
+        200:
+          description: OK
+          headers:
+            Cache-Control:
+              description: 'Private; max-age is configured by the operator.'
+              schema: { type: string }
+            Vary:
+              description: Authorization
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepEvaluation' }
+        400:
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepEvaluationFailure' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        401:
+          description: 'Refused: `unauthenticated`, `invalid-token`.'
+          headers:
+            WWW-Authenticate:
+              description: "The Bearer challenge for this API's realm."
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
+        403:
+          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`.'
+          headers:
+            WWW-Authenticate:
+              description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/forbidden'] } } }] }
+        404:
+          description: 'The flag is absent; while app configuration is off, a problem document answers instead.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepFlagNotFound' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        415:
+          description: 'Refused: `unsupported-media-type`.'
+          headers:
+            Accept:
+              description: 'The media type a body is taken in.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unsupported-media-type'] } } }] }
+        422:
+          description: 'Refused: `mode-from-credential`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/mode-from-credential'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        500:
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfrepGeneralError' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        503:
+          description: 'Refused: `standing-unavailable`, `temporarily-unavailable`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/standing-unavailable', 'https://appsolutely.io/problems/temporarily-unavailable'] } } }] }
+      security:
+        - bearerAuth: []
+      x-aio-retry:
+        retry_on:
+          - 429
+          - 503
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+          503:
+            - 'https://appsolutely.io/problems/standing-unavailable'
+      x-aio-requires: app-config
   /api/v1/auth/magic-link:
     post:
       operationId: requestMagicLink
@@ -1257,6 +2391,142 @@ paths:
           503:
             - 'https://appsolutely.io/problems/standing-unavailable'
             - 'https://appsolutely.io/problems/temporarily-unavailable'
+  '/api/v1/distributions/{distribution}/strings/{locale}':
+    get:
+      operationId: getDistributionStringBundle
+      tags:
+        - distribution-string-bundles
+      summary: 'Read one of distribution string bundles'
+      description: "Requires aio.app_essentials.strings.enabled; while it is off this operation answers 404 and does nothing. One locale of an app's published strings. `version` pins a published version, withdrawn ones included; `app_version` serves the newest version checked as renderable by that build; with neither, the current version. Sending both is refused. Served only while the host turns on aio.app_essentials.strings.enabled; an install without it answers 404, and the app keeps the last good bundle, or the bundled strings when no read has succeeded. An install that turned it on before running its app strings schema patch answers 503 `setup-incomplete`, with no `Retry-After`, until an operator runs the patch."
+      parameters:
+        - name: distribution
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: locale
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: If-None-Match
+          in: header
+          required: false
+          description: 'The `ETag` of the copy the caller holds; when it is still current the answer is `304` with no body (RFC 9110, section 13.1.2).'
+          schema:
+            type: string
+        - name: version
+          in: query
+          required: false
+          schema:
+            type:
+              - string
+              - 'null'
+        - name: app_version
+          in: query
+          required: false
+          schema:
+            type:
+              - string
+              - 'null'
+      responses:
+        200:
+          description: OK
+          headers:
+            ETag:
+              description: 'The version of the answer, to send back in `If-None-Match`.'
+              schema: { type: string }
+            Cache-Control:
+              description: 'How long the caller may keep the answer before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppStringBundle' }
+        304:
+          description: 'Not Modified: the copy the caller holds is current'
+          headers:
+            ETag:
+              description: 'The version of the answer, to send back in `If-None-Match`.'
+              schema: { type: string }
+            Cache-Control:
+              description: 'How long the caller may keep the answer before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        404:
+          description: 'Refused: `not-found`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        422:
+          description: 'Refused: `validation-failed`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/ValidationProblem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/validation-failed'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        503:
+          description: 'Refused: `setup-incomplete`. No `Retry-After` is sent on `setup-incomplete`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/setup-incomplete'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+      x-aio-retry:
+        retry_on:
+          - 429
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+      x-aio-conditional:
+        validator: etag
+        request_header: If-None-Match
+        cache: last-good
+      x-aio-requires: app-strings
   /api/v1/entitlements:
     get:
       operationId: listBackendEntitlements
@@ -1904,6 +3174,129 @@ paths:
             - 'https://appsolutely.io/problems/rate-limited'
           503:
             - 'https://appsolutely.io/problems/standing-unavailable'
+  '/api/v1/form-entries/{id}':
+    delete:
+      operationId: deleteFormEntry
+      tags:
+        - form-entries
+      summary: 'Destroy form entries'
+      description: 'Permanently delete one form entry of this site, including a soft-deleted entry (one hidden by a call to delete() on the entry model or its repository, which sets deleted_at and removes nothing it holds), and its notification queue rows. Schedule cleanup of its uploaded files after commit, keeping shared files; an upload answer whose form field was deleted or renamed is kept and only logged, because it cannot be told apart from typed text. Provider delivery receipts, message correlations and delivery evidence of its notifications are removed in the same transaction, matched by notification and never by address. Each complaint, each hard bounce and the latest delivery to each address is first kept as a recipient suppression fact holding the hashed recipient key, the kind and the times stored on the notification, with no address, provider text or notification reference, so the address stays refused as it was, a clearance given before the deletion keeps its effect, and a hard bounce reported later for the address refuses it only when newer than that delivery; a soft bounce keeps nothing. Clean Old Sent on the notification queue keeps every complaint, the latest uncleared hard bounce and the latest delivery after an older hard bounce, and removes any other such fact once its receipt is older than the configured days (90 by default). Recipient suppression facts already stored stay. A provider event or delivery report arriving after the deletion cannot be matched and records no refusal, so a complaint arriving after the deletion does not stop later mail to the address: a provider event is kept as a receipt without a notification under the provider feedback retention, and a delivery report is counted as unmatched. A send already in flight can still save one message correlation, which holds no address. A Log sender on a logging channel accepting debug can retain notification bodies containing answers; these logs follow the configured channel and external log-store retention and are not deleted. Independent records written to a configured target table and existing exports stay under their own retention; entry deletion does not read, change or remove those records. Historical queue payloads and export/backup snapshots are not rewritten. See the forms developer guide for retained-copy removal procedures. A valid UUID already absent also answers 204; no Idempotency-Key is needed. Test-mode credentials cannot delete form submissions. A deadlock or serialization failure inside the entry transaction rolls the whole deletion back and answers 503 temporarily-unavailable with Retry-After; send the same request again, and an already-absent entry still answers 204. A cleanup failure after commit leaves the durable cleanup duty for retry, logs the failure with the entry id, and still answers 204. Stored webhook bodies and pending deliveries remain unchanged under their own retention; this does not retract copies already sent or erase a person across forms.'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        204:
+          description: 'No Content'
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        401:
+          description: 'Refused: `unauthenticated`, `invalid-token`.'
+          headers:
+            WWW-Authenticate:
+              description: "The Bearer challenge for this API's realm."
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
+        403:
+          description: 'Refused: `wrong-audience`, `insufficient-scope`, `forbidden`.'
+          headers:
+            WWW-Authenticate:
+              description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/forbidden'] } } }] }
+        404:
+          description: 'Refused: `not-found`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        422:
+          description: 'Refused: `mode-from-credential`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/mode-from-credential'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        503:
+          description: 'Refused: `standing-unavailable`, `temporarily-unavailable`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again. On `temporarily-unavailable`: The refused attempt deleted nothing. Wait this long and send the same deletion again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/standing-unavailable', 'https://appsolutely.io/problems/temporarily-unavailable'] } } }] }
+      security:
+        - backendClient:
+            - 'form-entries:delete'
+      x-aio-retry:
+        retry_on:
+          - 429
+          - 503
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+          503:
+            - 'https://appsolutely.io/problems/standing-unavailable'
+            - 'https://appsolutely.io/problems/temporarily-unavailable'
   /api/v1/fulfilments:
     post:
       operationId: createFulfilment
@@ -2937,6 +4330,489 @@ paths:
             - 'https://appsolutely.io/problems/rate-limited'
           503:
             - 'https://appsolutely.io/problems/standing-unavailable'
+  /api/v1/me/analytics-consent:
+    put:
+      operationId: updateMeAnalyticsConsent
+      tags:
+        - me-analytics-consent
+      summary: 'Update one of me analytics consent'
+      description: 'Record the member’s answer for this app. A grant names the consent version, locale and text digest exactly as getMeAnalyticsConsentText served them, and needs the me-analytics:write scope. A withdrawal sends only `granted: false`, needs no scope, ends the member’s analytics for every app of the same distribution, and removes what was sent; until that removal ends, a new grant answers 409.'
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsConsentAnswer' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        401:
+          description: 'Refused: `unauthenticated`, `invalid-token`.'
+          headers:
+            WWW-Authenticate:
+              description: "The Bearer challenge for this API's realm."
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
+        403:
+          description: 'Refused: `wrong-audience`, `account-suspended`, `account-deletion-pending`, `forbidden`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/forbidden'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        404:
+          description: 'Refused: `not-found`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        409:
+          description: 'Refused: `analytics-store-mismatch`, `analytics-deletion-open`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/analytics-store-mismatch', 'https://appsolutely.io/problems/analytics-deletion-open'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        415:
+          description: 'Refused: `unsupported-media-type`.'
+          headers:
+            Accept:
+              description: 'The media type a body is taken in.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unsupported-media-type'] } } }] }
+        422:
+          description: 'Refused: `validation-failed`, `mode-from-credential`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/validation-failed', 'https://appsolutely.io/problems/mode-from-credential'] } }, oneOf: [{ allOf: [{ $ref: '#/components/schemas/ValidationProblem' }, { properties: { type: { const: 'https://appsolutely.io/problems/validation-failed' } } }] }, { properties: { type: { enum: ['https://appsolutely.io/problems/mode-from-credential'] } } }] }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        503:
+          description: 'Refused: `standing-unavailable`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/standing-unavailable'] } } }] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMeAnalyticsConsentPayload'
+      security:
+        - bearerAuth: []
+      x-aio-retry:
+        retry_on:
+          - 429
+          - 503
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+          503:
+            - 'https://appsolutely.io/problems/standing-unavailable'
+  /api/v1/me/analytics-consent/text:
+    get:
+      operationId: getMeAnalyticsConsentText
+      tags:
+        - me-analytics-consent-text
+      summary: 'Read one of me analytics consent text'
+      description: 'Requires aio.analytics.sink to be posthog; under any other sink this operation answers 404 and does nothing. Read the consent text this app shows before asking the member to opt in to usage analytics, in the locale asked for or the site’s default. Answers 404 while the site collects no analytics or the app declares no events.'
+      parameters:
+        - name: locale
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 35
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsConsentText' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        401:
+          description: 'Refused: `unauthenticated`, `invalid-token`.'
+          headers:
+            WWW-Authenticate:
+              description: "The Bearer challenge for this API's realm."
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
+        403:
+          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`.'
+          headers:
+            WWW-Authenticate:
+              description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/forbidden'] } } }] }
+        404:
+          description: 'Refused: `not-found`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        409:
+          description: 'Refused: `analytics-store-mismatch`, `analytics-consent-text-unavailable`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/analytics-store-mismatch', 'https://appsolutely.io/problems/analytics-consent-text-unavailable'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        422:
+          description: 'Refused: `validation-failed`, `mode-from-credential`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/validation-failed', 'https://appsolutely.io/problems/mode-from-credential'] } }, oneOf: [{ allOf: [{ $ref: '#/components/schemas/ValidationProblem' }, { properties: { type: { const: 'https://appsolutely.io/problems/validation-failed' } } }] }, { properties: { type: { enum: ['https://appsolutely.io/problems/mode-from-credential'] } } }] }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        503:
+          description: 'Refused: `standing-unavailable`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/standing-unavailable'] } } }] }
+      security:
+        - bearerAuth: []
+      x-aio-retry:
+        retry_on:
+          - 429
+          - 503
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+          503:
+            - 'https://appsolutely.io/problems/standing-unavailable'
+      x-aio-requires: analytics-relay
+  /api/v1/me/analytics/link:
+    post:
+      operationId: createMeAnalyticsLink
+      tags:
+        - me-analytics-link
+      summary: 'Create one of me analytics link'
+      description: 'Requires aio.analytics.sink to be posthog; under any other sink this operation answers 404 and does nothing. Bind this device’s anonymous ids to the signed-in member, so the member’s withdrawal and erasure reach them: the id used before sign-in, when given, is linked, and the replacement the app generated for after sign-out is reserved. Needs the member’s current consent to this app’s analytics and the me-analytics:write scope. Nothing is sent to the analytics service. A retry under the same Idempotency-Key within 24 hours is answered as the first request was; after that, a pair already in place is answered 200 again.'
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'A create a retry could repeat takes an `Idempotency-Key` header: a structured-field String or a bare token of 1 to 255 characters once unquoted, at most 512 on the wire (a String with every character escaped), chosen by the client per request. The same key with the same request answers the first outcome again, with `Idempotent-Replayed: true`; with a different request it is refused. A duplicate sent while the first is still running is answered `409` `idempotency-key-in-use` with `Retry-After` at once and should be sent again once the first has finished, as is a request whose key is free but could not be claimed within 20 seconds; a create whose own write waits on a lock longer than the database allows a statement is answered `503` `temporarily-unavailable` with `Retry-After` at once, without being run again. Neither spends the key. A key is honoured for 24 hours, then is a new key.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 512
+      responses:
+        200:
+          description: OK
+          headers:
+            Idempotent-Replayed:
+              description: '`true` on an answer repeated for a request sent again under the same key.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyticsLink' }
+        400:
+          description: 'Refused: `idempotency-key-required`, `idempotency-key-invalid`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/idempotency-key-required', 'https://appsolutely.io/problems/idempotency-key-invalid'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        401:
+          description: 'Refused: `unauthenticated`, `invalid-token`.'
+          headers:
+            WWW-Authenticate:
+              description: "The Bearer challenge for this API's realm."
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
+        403:
+          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`.'
+          headers:
+            Idempotent-Replayed:
+              description: '`true` on an answer repeated for a request sent again under the same key.'
+              schema: { type: string }
+            WWW-Authenticate:
+              description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/forbidden'] } } }] }
+        404:
+          description: 'Refused: `not-found`.'
+          headers:
+            Idempotent-Replayed:
+              description: '`true` on an answer repeated for a request sent again under the same key.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+        409:
+          description: 'Refused: `idempotency-key-in-use`, `analytics-store-mismatch`, `analytics-consent-required`, `analytics-deletion-open`.'
+          headers:
+            Idempotent-Replayed:
+              description: '`true` on an answer repeated for a request sent again under the same key.'
+              schema: { type: string }
+            Retry-After:
+              description: 'On `idempotency-key-in-use`: seconds to wait before sending the request again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/idempotency-key-in-use', 'https://appsolutely.io/problems/analytics-store-mismatch', 'https://appsolutely.io/problems/analytics-consent-required', 'https://appsolutely.io/problems/analytics-deletion-open'] } } }] }
+        415:
+          description: 'Refused: `unsupported-media-type`.'
+          headers:
+            Accept:
+              description: 'The media type a body is taken in.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unsupported-media-type'] } } }] }
+        422:
+          description: 'Refused: `validation-failed`, `mode-from-credential`, `idempotency-key-reused`, `analytics-anonymous-id-taken`.'
+          headers:
+            Idempotent-Replayed:
+              description: '`true` on an answer repeated for a request sent again under the same key.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/validation-failed', 'https://appsolutely.io/problems/mode-from-credential', 'https://appsolutely.io/problems/idempotency-key-reused', 'https://appsolutely.io/problems/analytics-anonymous-id-taken'] } }, oneOf: [{ allOf: [{ $ref: '#/components/schemas/ValidationProblem' }, { properties: { type: { const: 'https://appsolutely.io/problems/validation-failed' } } }] }, { properties: { type: { enum: ['https://appsolutely.io/problems/mode-from-credential', 'https://appsolutely.io/problems/idempotency-key-reused', 'https://appsolutely.io/problems/analytics-anonymous-id-taken'] } } }] }] }
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        503:
+          description: 'Refused: `standing-unavailable`, `temporarily-unavailable`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/standing-unavailable', 'https://appsolutely.io/problems/temporarily-unavailable'] } } }] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoreMeAnalyticsLinkPayload'
+      security:
+        - bearerAuth: []
+      x-aio-idempotency:
+        header: Idempotency-Key
+        replayed_header: Idempotent-Replayed
+        retention_hours: 24
+        max_length: 255
+      x-aio-retry:
+        retry_on:
+          - 409
+          - 429
+          - 503
+        honour_retry_after: true
+        same_key: true
+        problem_types:
+          409:
+            - 'https://appsolutely.io/problems/idempotency-key-in-use'
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+          503:
+            - 'https://appsolutely.io/problems/standing-unavailable'
+            - 'https://appsolutely.io/problems/temporarily-unavailable'
+      x-aio-requires: analytics-relay
   /api/v1/me/announcements:
     get:
       operationId: listMeAnnouncements
@@ -3669,7 +5545,7 @@ paths:
       tags:
         - me-deletion
       summary: 'Read one of me deletion'
-      description: 'Read the calling member’s deletion state without changing it. Cancellation is available only through the site sign-in link in cancel_url.'
+      description: 'Requires aio.routes.member_accounts, an offered sign-in and the sign-in, deletion recovery (cancellation and dispute) and privacy pages. The required member sign-in follows settings.features.members unless aio.routes.member_middleware is supplied. An unavailable prerequisite answers 404 before deletion work. Read the calling member’s deletion state without changing it. Cancellation is available only through the site sign-in link in cancel_url.'
       responses:
         200:
           description: OK
@@ -3780,12 +5656,13 @@ paths:
             - 'https://appsolutely.io/problems/rate-limited'
           503:
             - 'https://appsolutely.io/problems/standing-unavailable'
+      x-aio-requires: member-accounts
     post:
       operationId: createMeDeletion
       tags:
         - me-deletion
       summary: 'Create one of me deletion'
-      description: 'Request deletion with an empty body after an authorization-code sign-in less than 300 seconds ago. Refresh does not renew authentication proof. A new request answers 202 and ends existing credentials; an already pending request answers 200 with its original deadline. A 401 never confirms deletion: keep cancel_url, the fixed site sign-in address, from getMeDeletion before requesting, and visit it to see the outcome.'
+      description: 'Requires aio.routes.member_accounts, an offered sign-in and the sign-in, deletion recovery (cancellation and dispute) and privacy pages. The required member sign-in follows settings.features.members unless aio.routes.member_middleware is supplied. An unavailable prerequisite answers 404 before deletion work. Request deletion with an empty body after an authorization-code sign-in less than 300 seconds ago. Refresh does not renew authentication proof. A new request answers 202 and ends existing credentials; an already pending request answers 200 with its original deadline. A 401 never confirms deletion: keep cancel_url, the fixed site sign-in address, from getMeDeletion before requesting, and visit it to see the outcome.'
       parameters:
         - name: Idempotency-Key
           in: header
@@ -3854,7 +5731,7 @@ paths:
             application/problem+json:
               schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token', 'https://appsolutely.io/problems/insufficient-user-authentication'] } } }] }
         403:
-          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `deletion-needs-interactive-sign-in`, `deletion-refused-in-test-mode`.'
+          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `deletion-needs-interactive-sign-in`, `deletion-refused-in-test-mode`, `email-verification-required`.'
           headers:
             WWW-Authenticate:
               description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
@@ -3867,7 +5744,7 @@ paths:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/problem+json:
-              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/deletion-needs-interactive-sign-in', 'https://appsolutely.io/problems/deletion-refused-in-test-mode'] } } }] }
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/deletion-needs-interactive-sign-in', 'https://appsolutely.io/problems/deletion-refused-in-test-mode', 'https://appsolutely.io/problems/email-verification-required'] }, verify_url: { type: [string, 'null'], description: 'On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable.' } } }] }
         404:
           description: 'Refused: `not-found`.'
           content:
@@ -3977,6 +5854,7 @@ paths:
           503:
             - 'https://appsolutely.io/problems/standing-unavailable'
             - 'https://appsolutely.io/problems/temporarily-unavailable'
+      x-aio-requires: member-accounts
   /api/v1/me/entitlements:
     get:
       operationId: listMeEntitlements
@@ -5816,7 +7694,7 @@ paths:
           description: 'Refused: `standing-unavailable`, `temporarily-unavailable`.'
           headers:
             Retry-After:
-              description: 'Seconds to wait before asking again.'
+              description: 'Seconds to wait before asking again. On `temporarily-unavailable`: While billing on the site is paused, the request has spent its `Idempotency-Key`, since the switch may already have stopped the payment it leaves. Wait this long, read the order, and send the switch with a new key.'
               schema: { type: string }
             Idempotent-Replayed:
               description: '`true` on an answer repeated for a request sent again under the same key.'
@@ -14138,7 +16016,7 @@ paths:
       tags:
         - me-realtime
       summary: 'Read one of me realtime'
-      description: "What a member's client reads before it connects: its own private channel, the site channel, the enabled transports with the settings a client needs for each, and the timers it converges by. Accepts an explicit me-realtime:read token or a live stateful member session. 10 a minute per app credential by default (aio.realtime.limits.bootstrap_per_minute); a 429 carries Retry-After."
+      description: "Requires aio.realtime.drivers to name available drivers, queue redelivery longer than the delivery claim, a supported database engine and environment, valid account keys and the package realtime tables; otherwise this operation answers 404 and does nothing. aio:doctor reports what is missing. What a member's client reads before it connects: its own private channel, the site channel, the enabled transports with the settings a client needs for each, and the timers it converges by. Accepts an explicit me-realtime:read token or a live stateful member session. 10 a minute per app credential by default (aio.realtime.limits.bootstrap_per_minute); a 429 carries Retry-After."
       responses:
         200:
           description: OK
@@ -14216,13 +16094,14 @@ paths:
         problem_types:
           429:
             - 'https://appsolutely.io/problems/rate-limited'
+      x-aio-requires: realtime
   /api/v1/me/realtime/broadcasting-auth:
     post:
       operationId: broadcasting-authMeRealtime
       tags:
         - me-realtime
       summary: 'Broadcasting Auth me realtime'
-      description: 'Authorizes a private realtime channel for an explicit me-realtime:read token or a live stateful member session with CSRF. A session wins over a bearer. Member channels require Reverb; other broadcasters authorize only the site channel. Send channel_name and socket_id as JSON; the response follows the broadcaster authentication protocol.'
+      description: 'Requires aio.realtime.drivers to name available drivers, queue redelivery longer than the delivery claim, a supported database engine and environment, valid account keys and the package realtime tables; otherwise this operation answers 404 and does nothing. aio:doctor reports what is missing. Authorizes a private realtime channel for an explicit me-realtime:read token or a live stateful member session with CSRF. A session wins over a bearer. Member channels require Reverb; other broadcasters authorize only the site channel. Send channel_name and socket_id as JSON; the response follows the broadcaster authentication protocol.'
       responses:
         200:
           description: OK
@@ -14333,13 +16212,14 @@ paths:
         problem_types:
           429:
             - 'https://appsolutely.io/problems/rate-limited'
+      x-aio-requires: realtime
   /api/v1/me/realtime/digest:
     get:
       operationId: digestMeRealtime
       tags:
         - me-realtime
       summary: 'Digest me realtime'
-      description: "Realtime's version of what the member can see: the latest sequence on their own account and on each organisation they currently belong to (null when none has been recorded). Read it after a long disconnect, a resync hint or the refetch interval; when its ETag changed, read events after your cursor. Answers 304 to a matching If-None-Match. 30 a minute per app credential by default (aio.realtime.limits.digest_per_minute); a 429 carries Retry-After."
+      description: "Requires aio.realtime.drivers to name available drivers, queue redelivery longer than the delivery claim, a supported database engine and environment, valid account keys and the package realtime tables; otherwise this operation answers 404 and does nothing. aio:doctor reports what is missing. Realtime's version of what the member can see: the latest sequence on their own account and on each organisation they currently belong to (null when none has been recorded). Read it after a long disconnect, a resync hint or the refetch interval; when its ETag changed, read events after your cursor. Answers 304 to a matching If-None-Match. 30 a minute per app credential by default (aio.realtime.limits.digest_per_minute); a 429 carries Retry-After."
       parameters:
         - name: If-None-Match
           in: header
@@ -14445,13 +16325,14 @@ paths:
         problem_types:
           429:
             - 'https://appsolutely.io/problems/rate-limited'
+      x-aio-requires: realtime
   /api/v1/me/realtime/events:
     get:
       operationId: eventsMeRealtime
       tags:
         - me-realtime
       summary: 'Events me realtime'
-      description: "The member's hints after a sequence, in commit order, at most 500 a page: their own, those of organisations they currently belong to, and the site's. Read again from `next`, which only this feed advances; gaps between sequences are normal. `resync` is true when `after` is below what has been pruned: refetch everything. 60 a minute per app credential by default (aio.realtime.limits.events_per_minute); a 429 carries Retry-After."
+      description: "Requires aio.realtime.drivers to name available drivers, queue redelivery longer than the delivery claim, a supported database engine and environment, valid account keys and the package realtime tables; otherwise this operation answers 404 and does nothing. aio:doctor reports what is missing. The member's hints after a sequence, in commit order, at most 500 a page: their own, those of organisations they currently belong to, and the site's. Read again from `next`, which only this feed advances; gaps between sequences are normal. `resync` is true when `after` is below what has been pruned: refetch everything. 60 a minute per app credential by default (aio.realtime.limits.events_per_minute); a 429 carries Retry-After."
       parameters:
         - name: after
           in: query
@@ -14548,13 +16429,14 @@ paths:
         problem_types:
           429:
             - 'https://appsolutely.io/problems/rate-limited'
+      x-aio-requires: realtime
   /api/v1/me/realtime/hub-token:
     post:
       operationId: hub-tokenMeRealtime
       tags:
         - me-realtime
       summary: 'Hub Token me realtime'
-      description: 'Issues a 600-second subscriber credential for the member and site topics to an explicit me-realtime:read token or a live stateful member session with CSRF. A session wins over a bearer. A stateful browser receives the HttpOnly cookie and no access_token field; a native client receives access_token. The stream and issuer share one HTTPS origin. Realtime and the verified hub driver must be enabled.'
+      description: 'Requires aio.realtime.drivers to name available drivers, queue redelivery longer than the delivery claim, a supported database engine and environment, valid account keys and the package realtime tables; otherwise this operation answers 404 and does nothing. aio:doctor reports what is missing. Issues a 600-second subscriber credential for the member and site topics to an explicit me-realtime:read token or a live stateful member session with CSRF. A session wins over a bearer. A stateful browser receives the HttpOnly cookie and no access_token field; a native client receives access_token. The stream and issuer share one HTTPS origin. Realtime and the verified hub driver must be enabled.'
       responses:
         200:
           description: OK
@@ -14668,6 +16550,7 @@ paths:
             - 'https://appsolutely.io/problems/rate-limited'
           503:
             - 'https://appsolutely.io/problems/temporarily-unavailable'
+      x-aio-requires: realtime
   /api/v1/me/referral:
     get:
       operationId: getMeReferral
@@ -14926,6 +16809,410 @@ paths:
         restart:
           status: 422
           type: 'https://appsolutely.io/problems/invalid-cursor'
+  /api/v1/me/sessions:
+    get:
+      operationId: listMeSessions
+      tags:
+        - me-sessions
+      summary: 'List me sessions'
+      description: 'Requires aio.app_essentials.sign_ins.enabled; while it is off this operation answers 404 and does nothing.'
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type:
+              - integer
+              - 'null'
+            minimum: 1
+            maximum: 100
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type:
+              - string
+              - 'null'
+            maxLength: 2048
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemberSignInPage' }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        401:
+          description: 'Refused: `unauthenticated`, `invalid-token`.'
+          headers:
+            WWW-Authenticate:
+              description: "The Bearer challenge for this API's realm."
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
+        403:
+          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`.'
+          headers:
+            WWW-Authenticate:
+              description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending'] } } }] }
+        404:
+          description: 'Refused: `not-found`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        422:
+          description: 'Refused: `validation-failed`, `invalid-cursor`, `mode-from-credential`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/validation-failed', 'https://appsolutely.io/problems/invalid-cursor', 'https://appsolutely.io/problems/mode-from-credential'] } }, oneOf: [{ allOf: [{ $ref: '#/components/schemas/ValidationProblem' }, { properties: { type: { const: 'https://appsolutely.io/problems/validation-failed' } } }] }, { properties: { type: { enum: ['https://appsolutely.io/problems/invalid-cursor', 'https://appsolutely.io/problems/mode-from-credential'] } } }] }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        503:
+          description: 'Refused: `standing-unavailable`, `temporarily-unavailable`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/standing-unavailable', 'https://appsolutely.io/problems/temporarily-unavailable'] } } }] }
+      security:
+        - bearerAuth: []
+      x-aio-retry:
+        retry_on:
+          - 429
+          - 503
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+          503:
+            - 'https://appsolutely.io/problems/standing-unavailable'
+            - 'https://appsolutely.io/problems/temporarily-unavailable'
+      x-aio-cursor:
+        kind: page
+        request: cursor
+        response: next_cursor
+        end: absent
+        restart:
+          status: 422
+          type: 'https://appsolutely.io/problems/invalid-cursor'
+      x-aio-requires: member-sessions
+  /api/v1/me/sessions/sign-out-others:
+    post:
+      operationId: end-othersMeSession
+      tags:
+        - me-sessions
+      summary: 'End Others me sessions'
+      description: 'Requires aio.app_essentials.sign_ins.enabled; while it is off this operation answers 404 and does nothing. Ends other sign-ins while preserving the calling interactive session. Personal tokens cannot authorize this operation. A recent server authentication time or a current registered factor is required.'
+      responses:
+        204:
+          description: 'No Content'
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        401:
+          description: 'Refused: `unauthenticated`, `invalid-token`, `insufficient-user-authentication`.'
+          headers:
+            WWW-Authenticate:
+              description: 'On `insufficient-user-authentication`: the Bearer challenge carries error="insufficient_user_authentication" and max_age, the seconds of recent authentication this installation requires (RFC 9470). Authorize with prompt=login and the challenged max_age. Other authentication refusals carry this API’s Bearer challenge.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token', 'https://appsolutely.io/problems/insufficient-user-authentication'] } } }] }
+        403:
+          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `email-verification-required`.'
+          headers:
+            WWW-Authenticate:
+              description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/email-verification-required'] }, verify_url: { type: [string, 'null'], description: 'On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable.' } } }] }
+        404:
+          description: 'Refused: `not-found`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        415:
+          description: 'Refused: `unsupported-media-type`.'
+          headers:
+            Accept:
+              description: 'The media type a body is taken in.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unsupported-media-type'] } } }] }
+        422:
+          description: 'Refused: `validation-failed`, `mode-from-credential`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/validation-failed', 'https://appsolutely.io/problems/mode-from-credential'] } }, oneOf: [{ allOf: [{ $ref: '#/components/schemas/ValidationProblem' }, { properties: { type: { const: 'https://appsolutely.io/problems/validation-failed' } } }] }, { properties: { type: { enum: ['https://appsolutely.io/problems/mode-from-credential'] } } }] }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        503:
+          description: 'Refused: `standing-unavailable`, `temporarily-unavailable`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/standing-unavailable', 'https://appsolutely.io/problems/temporarily-unavailable'] } } }] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EndOtherSessionsPayload'
+      security:
+        - bearerAuth: []
+      x-aio-retry:
+        retry_on:
+          - 429
+          - 503
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+          503:
+            - 'https://appsolutely.io/problems/standing-unavailable'
+            - 'https://appsolutely.io/problems/temporarily-unavailable'
+      x-aio-requires: member-sessions
+  '/api/v1/me/sessions/{id}':
+    delete:
+      operationId: deleteMeSession
+      tags:
+        - me-sessions
+      summary: 'Destroy me sessions'
+      description: 'Requires aio.app_essentials.sign_ins.enabled; while it is off this operation answers 404 and does nothing.'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        204:
+          description: 'No Content'
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        401:
+          description: 'Refused: `unauthenticated`, `invalid-token`.'
+          headers:
+            WWW-Authenticate:
+              description: "The Bearer challenge for this API's realm."
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
+        403:
+          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `email-verification-required`.'
+          headers:
+            WWW-Authenticate:
+              description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/email-verification-required'] }, verify_url: { type: [string, 'null'], description: 'On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable.' } } }] }
+        404:
+          description: 'Refused: `not-found`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/not-found'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        422:
+          description: 'Refused: `mode-from-credential`.'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/mode-from-credential'] } } }] }
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        429:
+          description: 'Refused: `rate-limited`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/rate-limited'] } } }] }
+        503:
+          description: 'Refused: `standing-unavailable`, `temporarily-unavailable`.'
+          headers:
+            Retry-After:
+              description: 'Seconds to wait before asking again.'
+              schema: { type: string }
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/standing-unavailable', 'https://appsolutely.io/problems/temporarily-unavailable'] } } }] }
+      security:
+        - bearerAuth: []
+      x-aio-retry:
+        retry_on:
+          - 429
+          - 503
+        honour_retry_after: true
+        same_key: false
+        problem_types:
+          429:
+            - 'https://appsolutely.io/problems/rate-limited'
+          503:
+            - 'https://appsolutely.io/problems/standing-unavailable'
+            - 'https://appsolutely.io/problems/temporarily-unavailable'
+      x-aio-requires: member-sessions
   /api/v1/me/store-purchases/intents:
     post:
       operationId: intentsMeStorePurchase
@@ -15579,7 +17866,7 @@ paths:
             application/problem+json:
               schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
         403:
-          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`.'
+          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `email-verification-required`, `forbidden`.'
           headers:
             Idempotent-Replayed:
               description: '`true` on an answer repeated for a request sent again under the same key.'
@@ -15595,7 +17882,7 @@ paths:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/problem+json:
-              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/forbidden'] } } }] }
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/email-verification-required', 'https://appsolutely.io/problems/forbidden'] }, verify_url: { type: [string, 'null'], description: 'On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable.' } } }] }
         404:
           description: 'Refused: `not-found`.'
           headers:
@@ -15782,7 +18069,7 @@ paths:
             application/problem+json:
               schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
         403:
-          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `forbidden`.'
+          description: 'Refused: `wrong-audience`, `insufficient-scope`, `account-suspended`, `account-deletion-pending`, `email-verification-required`, `forbidden`.'
           headers:
             Idempotent-Replayed:
               description: '`true` on an answer repeated for a request sent again under the same key.'
@@ -15798,7 +18085,7 @@ paths:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/problem+json:
-              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/forbidden'] } } }] }
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/email-verification-required', 'https://appsolutely.io/problems/forbidden'] }, verify_url: { type: [string, 'null'], description: 'On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable.' } } }] }
         404:
           description: 'Refused: `not-found`.'
           headers:
@@ -15968,7 +18255,7 @@ paths:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/problem+json:
-              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/email-verification-required'] } } }] }
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/account-suspended', 'https://appsolutely.io/problems/account-deletion-pending', 'https://appsolutely.io/problems/email-verification-required'] }, verify_url: { type: [string, 'null'], description: 'On `email-verification-required`: the serving site email verification notice; null when sign-in, the notice or a site address is unavailable.' } } }] }
         409:
           description: 'Refused: `trial-unavailable`, `checkout-required`.'
           content:
@@ -21820,7 +24107,7 @@ paths:
             application/problem+json:
               schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
         403:
-          description: 'Refused: `wrong-audience`, `insufficient-scope`, `forbidden`.'
+          description: 'Refused: `wrong-audience`, `insufficient-scope`.'
           headers:
             WWW-Authenticate:
               description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
@@ -21833,7 +24120,7 @@ paths:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/problem+json:
-              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/forbidden'] } } }] }
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope'] } } }] }
         404:
           description: 'Refused: `not-found`.'
           content:
@@ -21959,7 +24246,7 @@ paths:
             application/problem+json:
               schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
         403:
-          description: 'Refused: `wrong-audience`, `insufficient-scope`, `forbidden`.'
+          description: 'Refused: `wrong-audience`, `insufficient-scope`.'
           headers:
             WWW-Authenticate:
               description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
@@ -21972,7 +24259,7 @@ paths:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/problem+json:
-              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/forbidden'] } } }] }
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope'] } } }] }
         404:
           description: 'Refused: `not-found`.'
           content:
@@ -22121,11 +24408,8 @@ paths:
             application/problem+json:
               schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
         403:
-          description: 'Refused: `wrong-audience`, `insufficient-scope`, `forbidden`.'
+          description: 'Refused: `wrong-audience`, `insufficient-scope`.'
           headers:
-            Idempotent-Replayed:
-              description: '`true` on an answer repeated for a request sent again under the same key.'
-              schema: { type: string }
             WWW-Authenticate:
               description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
               schema: { type: string }
@@ -22137,7 +24421,7 @@ paths:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/problem+json:
-              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/forbidden'] } } }] }
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope'] } } }] }
         404:
           description: 'Refused: `not-found`.'
           content:
@@ -22290,7 +24574,7 @@ paths:
             application/problem+json:
               schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
         403:
-          description: 'Refused: `wrong-audience`, `insufficient-scope`, `forbidden`.'
+          description: 'Refused: `wrong-audience`, `insufficient-scope`.'
           headers:
             WWW-Authenticate:
               description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
@@ -22303,7 +24587,7 @@ paths:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/problem+json:
-              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/forbidden'] } } }] }
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope'] } } }] }
         404:
           description: 'Refused: `not-found`.'
           content:
@@ -22447,7 +24731,7 @@ paths:
             application/problem+json:
               schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
         403:
-          description: 'Refused: `wrong-audience`, `insufficient-scope`, `forbidden`.'
+          description: 'Refused: `wrong-audience`, `insufficient-scope`.'
           headers:
             WWW-Authenticate:
               description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
@@ -22460,7 +24744,7 @@ paths:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/problem+json:
-              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/forbidden'] } } }] }
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope'] } } }] }
         404:
           description: 'Refused: `not-found`.'
           content:
@@ -22601,7 +24885,7 @@ paths:
             application/problem+json:
               schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/unauthenticated', 'https://appsolutely.io/problems/invalid-token'] } } }] }
         403:
-          description: 'Refused: `wrong-audience`, `insufficient-scope`, `forbidden`.'
+          description: 'Refused: `wrong-audience`, `insufficient-scope`.'
           headers:
             WWW-Authenticate:
               description: 'Present only on `insufficient-scope`: the Bearer challenge naming the scope the token lacks (`error="insufficient_scope", scope="…"`, RFC 6750 section 3.1).'
@@ -22614,7 +24898,7 @@ paths:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/problem+json:
-              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope', 'https://appsolutely.io/problems/forbidden'] } } }] }
+              schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { properties: { type: { enum: ['https://appsolutely.io/problems/wrong-audience', 'https://appsolutely.io/problems/insufficient-scope'] } } }] }
         404:
           description: 'Refused: `not-found`.'
           content:
@@ -22716,7 +25000,7 @@ paths:
       tags:
         - OAuth
       summary: 'Request a device authorization code'
-      description: 'Requires the device grant. Present user_code and verification_uri to the member, then poll exchangeOAuthToken with device_code. See https://www.rfc-editor.org/rfc/rfc8628#section-3.1 .'
+      description: 'Requires aio.oidc.enabled; while it is off this operation does nothing and answers 404, or 405 where the site serves pages and its page route answers only reads. Requires the device grant. Present user_code and verification_uri to the member, then poll exchangeOAuthToken with device_code. See https://www.rfc-editor.org/rfc/rfc8628#section-3.1 .'
       security:
         - {}
         - OAuthClientBasic: []
@@ -22748,6 +25032,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OAuthError' }
+        404:
+          description: 'While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address.'
+        405:
+          description: "While aio.oidc.enabled is off and the site serves pages, the site's page route matches the path and answers only reads."
         429:
           description: 'Request budget exhausted; retry after the indicated delay.'
           headers:
@@ -22776,14 +25064,17 @@ paths:
           headers:
             Cache-Control:
               schema: { type: string, enum: ['max-age=600, public'] }
+        404:
+          description: 'While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address.'
       x-aio-requires: oidc
+      description: 'Requires aio.oidc.enabled; while it is off this operation answers 404 and does nothing.'
   /oauth/revoke:
     post:
       operationId: revokeOAuthToken
       tags:
         - OAuth
       summary: 'Revoke an access or refresh token'
-      description: 'An unknown, already revoked or differently owned token also answers an empty 200. A confidential client authenticates with HTTP Basic or client_id/client_secret; a public client supplies client_id. See https://www.rfc-editor.org/rfc/rfc7009#section-2 .'
+      description: 'Requires aio.oidc.enabled; while it is off this operation does nothing and answers 404, or 405 where the site serves pages and its page route answers only reads. An unknown, already revoked or differently owned token also answers an empty 200. A confidential client authenticates with HTTP Basic or client_id/client_secret; a public client supplies client_id. See https://www.rfc-editor.org/rfc/rfc7009#section-2 .'
       security:
         - {}
         - OAuthClientBasic: []
@@ -22811,6 +25102,10 @@ paths:
           headers:
             WWW-Authenticate:
               schema: { type: string, enum: ['Basic realm="OAuth"'] }
+        404:
+          description: 'While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address.'
+        405:
+          description: "While aio.oidc.enabled is off and the site serves pages, the site's page route matches the path and answers only reads."
         429:
           description: 'Request budget exhausted; retry after the indicated delay.'
           headers:
@@ -22829,7 +25124,7 @@ paths:
       tags:
         - OAuth
       summary: 'Exchange a grant for bearer credentials'
-      description: 'Requires aio.oidc.enabled. Authorization-code exchange requires the original S256 PKCE verifier and exact registered redirect_uri. A confidential client authenticates with HTTP Basic or client_id/client_secret in the body; a public client supplies client_id without a secret. Refresh accepts the current refresh_token and an optional scope subset. The device grant accepts device_code when enabled; pending polls answer authorization_pending or slow_down (400), expired codes expired_token (400), and denied approvals access_denied (401). client_credentials is available only to a configured machine client when that grant is enabled. See https://www.rfc-editor.org/rfc/rfc6749#section-5 and https://openid.net/specs/openid-connect-core-1_0.html#TokenEndpoint .'
+      description: 'Requires aio.oidc.enabled; while it is off this operation does nothing and answers 404, or 405 where the site serves pages and its page route answers only reads. Authorization-code exchange requires the original S256 PKCE verifier and exact registered redirect_uri. A confidential client authenticates with HTTP Basic or client_id/client_secret in the body; a public client supplies client_id without a secret. Refresh accepts the current refresh_token and an optional scope subset. The device grant accepts device_code when enabled; pending polls answer authorization_pending or slow_down (400), expired codes expired_token (400), and denied approvals access_denied (401). client_credentials is available only to a configured machine client when that grant is enabled. See https://www.rfc-editor.org/rfc/rfc6749#section-5 and https://openid.net/specs/openid-connect-core-1_0.html#TokenEndpoint .'
       security:
         - {}
         - OAuthClientBasic: []
@@ -22868,6 +25163,10 @@ paths:
             WWW-Authenticate:
               schema: { type: string }
               description: 'For failed Authorization-header authentication: Basic realm="OAuth" (or Bearer for that attempted scheme). Omitted for body authentication.'
+        404:
+          description: 'While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address.'
+        405:
+          description: "While aio.oidc.enabled is off and the site serves pages, the site's page route matches the path and answers only reads."
         429:
           description: 'Request budget exhausted; retry after the indicated delay.'
           headers:
@@ -22886,7 +25185,7 @@ paths:
       tags:
         - OAuth
       summary: 'Read the authenticated member claims'
-      description: 'Requires aio.oidc.enabled. Claims are omitted unless their scope was granted. Empty entitlements and roles are arrays; empty entitlement_values is an object. See https://openid.net/specs/openid-connect-core-1_0.html#UserInfo .'
+      description: 'Requires aio.oidc.enabled; while it is off this operation answers 404 and does nothing. Claims are omitted unless their scope was granted. Empty entitlements and roles are arrays; empty entitlement_values is an object. See https://openid.net/specs/openid-connect-core-1_0.html#UserInfo .'
       security:
         - OAuthMemberBearer: []
       responses:
@@ -22908,6 +25207,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OAuthUserInfoError' }
+        404:
+          description: 'While aio.oidc.enabled is off the path is not served; the application answers it as it answers any unknown address.'
         503:
           description: 'Application standing unavailable: error is temporarily_unavailable.'
           content:
@@ -23735,6 +26036,11 @@ components:
             'messages:write': "Send messages to members' inboxes."
             'reference:read': 'Read countries, areas, postcode formats and address layouts.'
             'reference:read-retired': 'Read the areas a reference data release retired.'
+            'form-entries:delete': 'Delete form entries, their notification queue rows, provider feedback and delivery evidence; retain recipient suppression facts and clean up unshared uploads, except an upload whose form field was deleted or renamed.'
+    formEntryBearer:
+      type: http
+      scheme: bearer
+      description: 'The API access token of the form named by form_slug. Not a backend or member OAuth token; grants read access to that form only.'
     OAuthClientBasic:
       type: http
       scheme: basic
@@ -24227,6 +26533,75 @@ components:
           maximum: 31622400
       required:
         - seconds
+    AnalyticsBatchAnswer:
+      type: object
+      properties:
+        accepted:
+          type: integer
+        dropped:
+          type: integer
+        properties_stripped:
+          type: integer
+        anonymous_id_retired:
+          type: string
+          enum:
+            - rotated
+            - opted_out
+        anonymous_consent:
+          type: string
+          enum:
+            - lapsed
+        replacement_anonymous_id:
+          type: string
+      required:
+        - accepted
+        - dropped
+        - properties_stripped
+    AnalyticsConsentAnswer:
+      type: object
+      properties:
+        granted:
+          description: 'Whether the member now consents to this app’s analytics.'
+          type: boolean
+        consent_version:
+          description: 'The version consented to, or null after a withdrawal.'
+          type:
+            - integer
+            - 'null'
+      required:
+        - granted
+    AnalyticsConsentText:
+      type: object
+      properties:
+        consent_version:
+          description: 'The consent version the text belongs to. Send it back with the member’s answer.'
+          type: integer
+        locale:
+          description: 'The locale of the text served: the one asked for when the version has a text in it, else the site’s fallback locale.'
+          type: string
+        text:
+          description: 'The text to show the member, exactly as it reads, with LF line endings.'
+          type: string
+        text_digest:
+          description: 'Send it back unchanged with a grant, as proof of the text shown.'
+          type: string
+      required:
+        - consent_version
+        - locale
+        - text
+        - text_digest
+    AnalyticsLink:
+      type: object
+      properties:
+        linked:
+          description: 'Whether the id the device used before sign-in is now linked to the member.'
+          type: boolean
+        replacement_reserved:
+          description: 'Always true: the replacement id is reserved for the member. Keep it and send anonymous batches under it after sign-out.'
+          type: boolean
+      required:
+        - linked
+        - replacement_reserved
     Announcement:
       type: object
       properties:
@@ -24312,6 +26687,34 @@ components:
       required:
         - version
         - status
+    AppStringBundle:
+      type: object
+      properties:
+        version:
+          description: 'The published version served; null when the app should use the strings it bundles.'
+          type:
+            - integer
+            - 'null'
+        chain:
+          description: "The locales the map was merged from, in order: the requested tag and each shorter form of it the version offers, then the version's default locale. Empty when no version is served."
+          type: array
+          items:
+            type: string
+        strings:
+          description: 'Key to ICU MessageFormat text, each key taken from the first locale of the chain that has it.'
+          type: object
+          additionalProperties:
+            type: string
+        reason:
+          description: 'Why no version is served: `nothing_published`, `no_passing_version`, `unknown_app_version` or `retired_app_version`; null when one is.'
+          type:
+            - string
+            - 'null'
+      required:
+        - version
+        - chain
+        - strings
+        - reason
     Article:
       type: object
       properties:
@@ -24669,6 +27072,24 @@ components:
       required:
         - distribution
         - min_supported_version
+    EndOtherSessionsPayload:
+      type: object
+      properties:
+        factor:
+          type:
+            - string
+            - 'null'
+          maxLength: 128
+        code:
+          type:
+            - string
+            - 'null'
+          maxLength: 16
+        recovery_code:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
     EndpointWebhookDelivery:
       type: object
       properties:
@@ -24816,6 +27237,18 @@ components:
         - id
         - is_spam
         - submitted_at
+    FormEntryPage:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FormEntry'
+        next_cursor:
+          type: string
+          description: 'Pass as `cursor` for the next page. Absent on the last page.'
     FormSubmittedEvent:
       allOf:
         - $ref: '#/components/schemas/WebhookEnvelope'
@@ -25029,6 +27462,9 @@ components:
               - 'me-messages:write'
               - 'me-realtime:read'
               - 'reference-data:read-retired'
+              - 'me-app-config:read'
+              - 'me-sessions:read'
+              - 'me-sessions:write'
           minItems: 1
         device_name:
           type: string
@@ -25062,6 +27498,11 @@ components:
     MagicLinkTokenPayload:
       type: object
       properties:
+        factor:
+          type:
+            - string
+            - 'null'
+          maxLength: 128
         link:
           type: string
           maxLength: 2048
@@ -25167,6 +27608,56 @@ components:
         - due_at
         - blockers
         - cancel_url
+    MemberSignIn:
+      type: object
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        application:
+          type:
+            - string
+            - 'null'
+        device:
+          type: string
+        started_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        last_active_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        network_prefix:
+          type:
+            - string
+            - 'null'
+        current:
+          type: boolean
+        notice_delivery_warning:
+          type:
+            - string
+            - 'null'
+      required:
+        - id
+        - kind
+        - device
+        - current
+    MemberSignInPage:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberSignIn'
+        next_cursor:
+          type: string
+          description: 'Pass as `cursor` for the next page. Absent on the last page.'
     MemberSubscription:
       type: object
       properties:
@@ -25472,6 +27963,187 @@ components:
           type: string
         error_description:
           type: string
+    OfrepBulkEvaluation:
+      type: object
+      required:
+        - flags
+      properties:
+        flags:
+          type: array
+          items:
+            oneOf:
+              - { $ref: '#/components/schemas/OfrepEvaluation' }
+              - { $ref: '#/components/schemas/OfrepEvaluationFailure' }
+        eventStreams:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfrepEventStream'
+    OfrepBulkFailure:
+      type: object
+      required:
+        - errorCode
+      properties:
+        errorCode:
+          type: string
+          enum:
+            - PARSE_ERROR
+            - TARGETING_KEY_MISSING
+            - INVALID_CONTEXT
+            - GENERAL
+    OfrepEvaluation:
+      type: object
+      required:
+        - key
+        - value
+        - variant
+        - reason
+      not:
+        required:
+          - errorCode
+      properties:
+        key:
+          type: string
+        value:
+          type:
+            - boolean
+            - number
+            - string
+            - object
+        variant:
+          type: string
+        reason:
+          type: string
+          enum:
+            - STATIC
+            - TARGETING_MATCH
+            - SPLIT
+            - DISABLED
+            - UNKNOWN
+        metadata:
+          type: object
+          additionalProperties:
+            type:
+              - boolean
+              - string
+              - number
+          properties:
+            fallback:
+              type: string
+              enum: [stale, default]
+    OfrepEvaluationFailure:
+      type: object
+      required:
+        - key
+        - errorCode
+      properties:
+        key:
+          type: string
+        errorCode:
+          type: string
+          enum:
+            - PARSE_ERROR
+            - TARGETING_KEY_MISSING
+            - INVALID_CONTEXT
+            - GENERAL
+    OfrepEventStream:
+      type: object
+      required:
+        - type
+      oneOf:
+        - required:
+            - url
+          not:
+            required:
+              - endpoint
+        - required:
+            - endpoint
+          not:
+            required:
+              - url
+      properties:
+        type:
+          type: string
+        url:
+          type: string
+          format: uri
+          x-aio-sensitive: true
+        endpoint:
+          type: object
+          required:
+            - requestUri
+          properties:
+            origin:
+              type: string
+              format: uri
+            requestUri:
+              type: string
+              pattern: ^/
+              x-aio-sensitive: true
+        inactivityDelaySec:
+          type: integer
+          minimum: 1
+          default: 120
+    OfrepFlagNotFound:
+      type: object
+      required:
+        - key
+        - errorCode
+      properties:
+        key:
+          type: string
+        errorCode:
+          const: FLAG_NOT_FOUND
+    OfrepGeneralError:
+      type: object
+      properties:
+        key:
+          type: string
+        errorCode:
+          const: GENERAL
+        errorDetails:
+          type: string
+    OfrepMemberRequest:
+      type: object
+      required:
+        - context
+      properties:
+        context:
+          type: object
+          properties:
+            targetingKey:
+              type: string
+              maxLength: 128
+              pattern: '^[A-Za-z0-9_.:\x2d]+$'
+              x-aio-sensitive: true
+            appVersion:
+              type: string
+              maxLength: 128
+              description: 'A semantic version.'
+            platform:
+              type: string
+              enum: [ios, android, web]
+    OfrepPublicRequest:
+      type: object
+      required:
+        - context
+      properties:
+        context:
+          type: object
+          properties:
+            targetingKey:
+              type: string
+              maxLength: 128
+              pattern: '^[A-Za-z0-9_.:\x2d]+$'
+              x-aio-sensitive: true
+            appVersion:
+              type: string
+              maxLength: 128
+              description: 'A semantic version.'
+            platform:
+              type: string
+              enum: [ios, android, web]
+          required:
+            - targetingKey
     OpenBackendPortalSessionPayload:
       type: object
       properties:
@@ -25826,10 +28498,18 @@ components:
               type: string
               const: order.cancelled
             data:
-              $ref: '#/components/schemas/Order'
+              $ref: '#/components/schemas/OrderCancelledEventData'
           required:
             - type
             - data
+    OrderCancelledEventData:
+      allOf:
+        - $ref: '#/components/schemas/Order'
+        - type: object
+          properties:
+            owner_erased:
+              type: boolean
+              const: true
     OrderCompletedEvent:
       allOf:
         - $ref: '#/components/schemas/WebhookEnvelope'
@@ -25839,10 +28519,18 @@ components:
               type: string
               const: order.completed
             data:
-              $ref: '#/components/schemas/Order'
+              $ref: '#/components/schemas/OrderCompletedEventData'
           required:
             - type
             - data
+    OrderCompletedEventData:
+      allOf:
+        - $ref: '#/components/schemas/Order'
+        - type: object
+          properties:
+            owner_erased:
+              type: boolean
+              const: true
     OrderExpiredEvent:
       allOf:
         - $ref: '#/components/schemas/WebhookEnvelope'
@@ -25852,10 +28540,18 @@ components:
               type: string
               const: order.expired
             data:
-              $ref: '#/components/schemas/Order'
+              $ref: '#/components/schemas/OrderExpiredEventData'
           required:
             - type
             - data
+    OrderExpiredEventData:
+      allOf:
+        - $ref: '#/components/schemas/Order'
+        - type: object
+          properties:
+            owner_erased:
+              type: boolean
+              const: true
     OrderFeed:
       type: object
       properties:
@@ -25929,6 +28625,9 @@ components:
         - $ref: '#/components/schemas/Order'
         - type: object
           properties:
+            owner_erased:
+              type: boolean
+              const: true
             payment:
               oneOf: [{ $ref: '#/components/schemas/WebhookPayment' }, { type: 'null' }]
             subject:
@@ -25945,10 +28644,18 @@ components:
               type: string
               const: order.payment_arrived_late
             data:
-              $ref: '#/components/schemas/Order'
+              $ref: '#/components/schemas/OrderPaymentArrivedLateEventData'
           required:
             - type
             - data
+    OrderPaymentArrivedLateEventData:
+      allOf:
+        - $ref: '#/components/schemas/Order'
+        - type: object
+          properties:
+            owner_erased:
+              type: boolean
+              const: true
     OrderPaymentMethod:
       type: object
       properties:
@@ -25978,6 +28685,9 @@ components:
         - $ref: '#/components/schemas/Order'
         - type: object
           properties:
+            owner_erased:
+              type: boolean
+              const: true
             from_payment:
               type: [string, 'null']
             to_payment:
@@ -26007,6 +28717,9 @@ components:
         - $ref: '#/components/schemas/Order'
         - type: object
           properties:
+            owner_erased:
+              type: boolean
+              const: true
             payment:
               $ref: '#/components/schemas/WebhookPayment'
           required:
@@ -26020,10 +28733,18 @@ components:
               type: string
               const: order.revived
             data:
-              $ref: '#/components/schemas/Order'
+              $ref: '#/components/schemas/OrderRevivedEventData'
           required:
             - type
             - data
+    OrderRevivedEventData:
+      allOf:
+        - $ref: '#/components/schemas/Order'
+        - type: object
+          properties:
+            owner_erased:
+              type: boolean
+              const: true
     OrderShippedEvent:
       allOf:
         - $ref: '#/components/schemas/WebhookEnvelope'
@@ -26033,10 +28754,18 @@ components:
               type: string
               const: order.shipped
             data:
-              $ref: '#/components/schemas/Order'
+              $ref: '#/components/schemas/OrderShippedEventData'
           required:
             - type
             - data
+    OrderShippedEventData:
+      allOf:
+        - $ref: '#/components/schemas/Order'
+        - type: object
+          properties:
+            owner_erased:
+              type: boolean
+              const: true
     OrderStatusUpdatedEvent:
       allOf:
         - $ref: '#/components/schemas/WebhookEnvelope'
@@ -26046,10 +28775,18 @@ components:
               type: string
               const: order.status_updated
             data:
-              $ref: '#/components/schemas/Order'
+              $ref: '#/components/schemas/OrderStatusUpdatedEventData'
           required:
             - type
             - data
+    OrderStatusUpdatedEventData:
+      allOf:
+        - $ref: '#/components/schemas/Order'
+        - type: object
+          properties:
+            owner_erased:
+              type: boolean
+              const: true
     Organisation:
       type: object
       properties:
@@ -26723,6 +29460,9 @@ components:
         - $ref: '#/components/schemas/Order'
         - type: object
           properties:
+            owner_erased:
+              type: boolean
+              const: true
             payment:
               $ref: '#/components/schemas/WebhookPayment'
           required:
@@ -26745,6 +29485,9 @@ components:
         - $ref: '#/components/schemas/Order'
         - type: object
           properties:
+            owner_erased:
+              type: boolean
+              const: true
             payment:
               $ref: '#/components/schemas/WebhookPayment'
           required:
@@ -27243,7 +29986,7 @@ components:
           items:
             $ref: '#/components/schemas/EndpointWebhookDelivery'
         refused:
-          description: 'Each endpoint of the mode that was owed the event and refuses it now, with why.'
+          description: "Each endpoint this backend registered in the credential mode that was owed the event and refuses it now, with the reason: the subscription is switched off, removed or of another mode; its registering backend client is revoked or removed; the event is an older state of the package's own account events once its subject's outbox row is marked erased; or its recorded body was cleared by retention."
           type: array
           items:
             $ref: '#/components/schemas/RedeliveryRefusal'
@@ -27773,6 +30516,43 @@ components:
         - lines
         - success_url
         - cancel_url
+    StoreAnalyticsAnonymousWithdrawalPayload:
+      type: object
+      properties:
+        anonymous_id:
+          type: string
+          minLength: 1
+      required:
+        - anonymous_id
+    StoreAnalyticsBatchPayload:
+      type: object
+      properties:
+        events:
+          type: array
+          items:
+            type: object
+            properties:
+              event: { type: string, maxLength: 64 }
+              timestamp: { type: [string, 'null'] }
+              properties: { type: [object, 'null'], additionalProperties: true }
+            required:
+              - event
+          minItems: 1
+          maxItems: 100
+        anonymous_id:
+          type:
+            - string
+            - 'null'
+        anonymous_consent_version:
+          type:
+            - integer
+            - 'null'
+        anonymous_consented_at:
+          type:
+            - string
+            - 'null'
+      required:
+        - events
     StoreBackendMemberMessagePayload:
       type: object
       properties:
@@ -27952,6 +30732,19 @@ components:
       required:
         - name
         - address
+    StoreMeAnalyticsLinkPayload:
+      type: object
+      properties:
+        anonymous_id:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+        replacement_anonymous_id:
+          type: string
+          minLength: 1
+      required:
+        - replacement_anonymous_id
     StoreMeOrganisationPayload:
       type: object
       properties:
@@ -28561,6 +31354,26 @@ components:
             - 'null'
           minimum: 0
           maximum: 255
+    UpdateMeAnalyticsConsentPayload:
+      type: object
+      properties:
+        granted:
+          type: boolean
+        consent_version:
+          type: integer
+          minimum: 1
+          description: 'Required when `granted` is `true`.'
+        locale:
+          type: string
+          maxLength: 35
+          description: 'Required when `granted` is `true`.'
+        text_digest:
+          type: string
+          minLength: 64
+          maxLength: 64
+          description: 'Required when `granted` is `true`.'
+      required:
+        - granted
     UpdateMeMessagePreferencesPayload:
       type: object
       properties:

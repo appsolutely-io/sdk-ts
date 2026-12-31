@@ -8,10 +8,11 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import {
@@ -230,12 +231,15 @@ test('the decision CLI writes the mode and dist-tag without a registry or checko
     const spec = { tag: 'v0.7.0', commit: 'a'.repeat(40) };
     const manifest = { type: 'module', name: 'fixture', version: '0.2.0-next.0', appsolutely: { spec } };
     writeFileSync(join(cwd, 'package.json'), JSON.stringify(manifest));
-    writeFileSync(
-      join(cwd, 'scripts/lib/registry.ts'),
-      `export async function readPublished() {
-        return [{ versions: new Map() }, { versions: new Map([['0.2.0-next.0', {}]]) }];
-      }`,
-    );
+    function registry(main: string): void {
+      writeFileSync(
+        join(cwd, 'scripts/lib/registry.ts'),
+        `export async function readPublished() {
+          return [{ versions: new Map([['${main}', {}]]) }, { versions: new Map([['0.2.0-next.0', {}]]) }];
+        }`,
+      );
+    }
+    registry('0.1.0');
     writeFileSync(
       join(cwd, 'git'),
       `#!/bin/sh
@@ -286,6 +290,11 @@ esac
       assert.equal(result.status, 0, result.stderr);
       assert.equal(readFileSync(output, 'utf8'), `mode=${mode}\ndist_tag=${tag}\n`);
     }
+    registry('0.3.0');
+    const args = ['scripts/release-decide.ts', '--aio', '.', '--aio-tag', spec.tag, '--version', '0.2.0'];
+    const newerMain = spawnSync(process.execPath, args, { cwd, env: { PATH: cwd }, encoding: 'utf8' });
+    assert.equal(newerMain.status, 1, 'A newer main package must block release');
+    assert.match(newerMain.stderr, /published 0\.3\.0.*choose a higher version/i);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -336,22 +345,76 @@ test('only the default branch can upload packages after all release checks pass'
   }
 });
 
+test('the release records every generated output for a clean publish-recorded retry', () => {
+  const step = release.steps.find(({ run }) => run?.includes('git add '));
+  assert.equal(step?.if, "steps.decide.outputs.mode == 'release'");
+  const files = step?.run?.match(/^git add (.+)$/m)?.[1]?.split(/\s+/);
+  assert.ok(files);
+  const cwd = mkdtempSync(join(tmpdir(), 'sdk-record-'));
+  try {
+    const env = { HOME: cwd, PATH: '/usr/bin:/bin' };
+    const git = (...args: string[]): void => {
+      execFileSync('git', args, { cwd, env });
+    };
+    git('init', '-q');
+    for (const file of ['scripts', 'package.json', 'packages/asly-sdk/package.json', 'spec/openapi.yaml']) {
+      cpSync(file, join(cwd, file), { recursive: true });
+    }
+    symlinkSync(join(process.cwd(), 'node_modules'), join(cwd, 'node_modules'), 'dir');
+    const generate = (directory: string, ...args: string[]) =>
+      spawnSync(process.execPath, ['scripts/generate.ts', ...args], { cwd: directory, env, encoding: 'utf8' });
+    const contents = (): string[] =>
+      readdirSync(cwd, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => relative(cwd, join(entry.parentPath, entry.name)));
+    const inputs = new Set(contents());
+    const result = generate(cwd);
+    assert.equal(result.status, 0, result.stderr);
+    const outputs = contents().filter((file) => !inputs.has(file));
+    assert.ok(outputs.includes('src/generated/routes.ts'));
+    assert.deepEqual(
+      [...files].sort(),
+      ['package.json', 'packages/asly-sdk/package.json', 'spec/openapi.yaml', ...outputs].sort(),
+    );
+    git('add', 'scripts', ...files);
+    const retry = join(cwd, 'retry');
+    git('checkout-index', '--all', '--prefix=retry/');
+    const check = generate(retry, '--check');
+    assert.equal(check.status, 0, check.stderr);
+    for (const file of outputs) {
+      const output = join(retry, file);
+      const original = readFileSync(output);
+      writeFileSync(output, 'stale');
+      const drift = generate(retry, '--check');
+      assert.equal(drift.status, 1);
+      assert.ok(drift.stderr.includes(file), drift.stderr);
+      writeFileSync(output, original);
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('release artifacts are visible to the uploader and required before recording', () => {
   assert.ok(upload);
   const index = release.steps.findIndex((step) => step.with === upload);
-  assert.ok(index > release.steps.findIndex((step) => step.id === 'stage'));
+  const verify = release.steps.findIndex(({ run }) => run === 'pnpm verify');
+  assert.ok(verify >= 0);
+  const stage = release.steps.findIndex((step) => step.id === 'stage');
+  assert.ok(stage > verify && stage < index, 'Expected staging after verification and before upload');
   assert.ok(index < release.steps.findIndex((step) => step.run?.includes('git push --atomic')));
   assert.equal(upload['if-no-files-found'], 'error');
   assert.ok(upload['include-hidden-files'] || !upload.path.split('/').some((part) => part.startsWith('.')));
   assert.equal(upload.name, 'package');
   assert.equal(upload.path, 'release-packages/');
   const directory = upload.path.replace(/\/$/, '');
-  assert.ok(release.steps.some(({ run }) => run?.includes(`pnpm pack --pack-destination ${directory} &&`)));
-  assert.ok(
-    release.steps.some(({ run }) =>
-      run?.includes(`npm pack --ignore-scripts --pack-destination ../../${directory}/alias)`),
-    ),
-  );
+  for (const command of [
+    `pnpm pack --pack-destination ${directory} &&`,
+    `npm pack --ignore-scripts --pack-destination ../../${directory}/alias)`,
+  ]) {
+    const pack = release.steps.findIndex(({ run }) => run?.includes(command));
+    assert.ok(pack > verify && pack < stage, `Expected ${command} after verification and before staging`);
+  }
 });
 
 test('the serialized publish job uses the checked helper and the selected dist-tag without installing dependencies', () => {

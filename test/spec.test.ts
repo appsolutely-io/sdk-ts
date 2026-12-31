@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { generateSchema, generatedDrift } from '../scripts/lib/generate.ts';
+import { generatedFiles, generatedDrift } from '../scripts/lib/generate.ts';
 import { spawnSync } from 'node:child_process';
 import { transpileModule, ModuleKind } from 'typescript';
-import { parse, stringify } from 'yaml';
-import { RELEASE_TAG, SPEC_FILE, aioRepository, pinMismatch, readPin } from '../scripts/lib/spec.ts';
+import { stringify } from 'yaml';
+import { parseSpec } from '../scripts/lib/parse.ts';
+import type { OpenAPI3 } from 'openapi-typescript';
+import { GENERATED_FILE, RELEASE_TAG, SPEC_FILE, aioRepository, pinMismatch, readPin } from '../scripts/lib/spec.ts';
+import { header, operation, pathParameter } from './support/document.ts';
 
 test('the committed document is the one the pin records', () => {
   assert.equal(pinMismatch(readPin(), readFileSync(SPEC_FILE, 'utf8')), null);
@@ -25,68 +28,69 @@ test('the committed client types are what the committed document generates', asy
   assert.equal(await generatedDrift(readFileSync(SPEC_FILE, 'utf8')), null);
 });
 
-test('generation includes only effective required idempotency headers in a stable runtime registry', async () => {
+async function generatedModule(document: OpenAPI3) {
+  const generated = (await generatedFiles(stringify(document, { aliasDuplicateObjects: false }))).get(GENERATED_FILE);
+  assert.ok(generated);
+  const { outputText } = transpileModule(generated, { compilerOptions: { module: ModuleKind.ESNext } });
+  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
+}
+
+async function registry(paths: Record<string, unknown>, name: 'keyedOperations' | 'notModifiedOperations') {
+  const document = parseSpec(readFileSync(SPEC_FILE, 'utf8'));
+  Object.assign(document.paths!, paths);
+  const module = await generatedModule(document);
+  const entries = Object.entries(module[name]);
+  const keys = entries.map(([key]) => key);
+  assert.deepEqual(keys, [...keys].sort());
+  return Object.fromEntries(entries.filter(([key]) => Object.hasOwn(paths, key.split(' ')[1]!)));
+}
+
+test('generation includes only required idempotency headers in a stable runtime registry', async () => {
   const key = { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string' } };
   const responses = { 204: { description: 'Accepted' } };
-  const document = {
-    openapi: '3.1.0',
-    info: { title: 'Example', version: '1' },
-    components: { parameters: { Key: key } },
-    paths: {
-      '/inherited/{id}': {
-        parameters: [
-          { $ref: '#/components/parameters/Key' },
-          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
-        ],
-        post: { responses },
-        delete: { parameters: [{ ...key, required: false }], responses },
-      },
-      '/direct': { patch: { parameters: [key], responses } },
-      '/referenced': { put: { parameters: [{ $ref: '#/components/parameters/Key' }], responses } },
-      '/optional': { post: { parameters: [{ ...key, required: false }], responses } },
-      '/query': { post: { parameters: [{ ...key, in: 'query' }], responses } },
-      '/plain': { get: { responses } },
+  const paths = {
+    '/later': { put: { parameters: [{ ...key, name: 'idempotency-key' }], responses } },
+    '/direct': {
+      patch: { parameters: [key], responses },
+      delete: { parameters: [{ ...key, required: false }], responses },
     },
+    '/query': { post: { parameters: [{ ...key, in: 'query' }], responses } },
+    '/plain': { get: { responses } },
   };
-  const generated = await generateSchema(stringify(document));
-  const { outputText } = transpileModule(generated, { compilerOptions: { module: ModuleKind.ESNext } });
-  const module = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
-
-  assert.deepEqual(module.keyedOperations, {
-    'PATCH /direct': true,
-    'POST /inherited/{id}': true,
-    'PUT /referenced': true,
-  });
-  assert.deepEqual(Object.keys(module.keyedOperations), Object.keys(module.keyedOperations).sort());
-  assert.equal(await generateSchema(stringify(document)), generated);
-
-  const empty = await generateSchema(stringify({ ...document, paths: {} }));
-  const emptyJs = transpileModule(empty, { compilerOptions: { module: ModuleKind.ESNext } }).outputText;
-  const emptyModule = await import(`data:text/javascript;base64,${Buffer.from(emptyJs).toString('base64')}`);
-  assert.deepEqual(emptyModule.keyedOperations, {});
+  assert.deepEqual(await registry(paths, 'keyedOperations'), { 'PATCH /direct': true, 'PUT /later': true });
 });
 
-test('generation derives a stable conditional registry from documented 304 responses', async () => {
+test('the conditional registry includes operations outside the indexed prefix', async () => {
   const responses = { 200: { description: 'Changed' }, 304: { description: 'Unchanged' } };
-  const document = {
-    openapi: '3.1.0',
-    info: { title: 'Example', version: '1' },
-    components: { pathItems: { Conditional: { get: { responses } } } },
-    paths: {
-      '/z': { get: { responses }, post: { responses: { 204: { description: 'Accepted' } } } },
-      '/plain': { get: { responses: { 200: { description: 'Read' } } } },
-      '/a': { $ref: '#/components/pathItems/Conditional' },
-    },
+  const paths = {
+    '/z': { get: { responses }, post: { responses: { 204: { description: 'Accepted' } } } },
+    '/plain': { get: { responses: { 200: { description: 'Read' } } } },
+    '/a': { post: { responses }, delete: { responses } },
   };
-  const generated = await generateSchema(stringify(document));
-  const { outputText } = transpileModule(generated, { compilerOptions: { module: ModuleKind.ESNext } });
-  const module = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
-  assert.deepEqual(module.notModifiedOperations, { 'GET /a': true, 'GET /z': true });
-  assert.equal(await generateSchema(stringify(document)), generated);
-  const empty = await generateSchema(stringify({ ...document, paths: {} }));
-  const emptyJs = transpileModule(empty, { compilerOptions: { module: ModuleKind.ESNext } }).outputText;
-  const emptyModule = await import(`data:text/javascript;base64,${Buffer.from(emptyJs).toString('base64')}`);
-  assert.deepEqual(emptyModule.notModifiedOperations, {});
+  assert.deepEqual(await registry(paths, 'notModifiedOperations'), {
+    'DELETE /a': true,
+    'GET /z': true,
+    'POST /a': true,
+  });
+});
+
+test('generation preserves empty registries when the pin has no keyed or conditional operations', async () => {
+  const document: OpenAPI3 = parseSpec(readFileSync(SPEC_FILE, 'utf8'));
+  for (const item of Object.values(document.paths!)) {
+    if ('$ref' in item) continue;
+    for (const method of ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const) {
+      const op = item[method];
+      if (!op || '$ref' in op) continue;
+      if (op.responses) delete op.responses['304'];
+      for (const parameter of op.parameters ?? []) {
+        if ('in' in parameter && parameter.in === 'header' && parameter.name === 'Idempotency-Key')
+          parameter.required = false;
+      }
+    }
+  }
+  const module = await generatedModule(document);
+  assert.deepEqual(module.keyedOperations, {});
+  assert.deepEqual(module.notModifiedOperations, {});
 });
 
 test('a newly documented keyed operation generates a buildable client that supplies its key', () => {
@@ -97,18 +101,18 @@ test('a newly documented keyed operation generates a buildable client that suppl
       cpSync(join(root, path), join(work, path), { recursive: true });
     }
     symlinkSync(join(root, 'node_modules'), join(work, 'node_modules'), 'dir');
-    const document = parse(readFileSync(SPEC_FILE, 'utf8'));
-    document.paths['/api/v1/example-writes/{id}'] = {
-      post: {
-        operationId: 'createExampleWrite',
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
-          { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string' } },
-        ],
-        responses: { 204: { description: 'Accepted' } },
-      },
+    const document = parseSpec(readFileSync(SPEC_FILE, 'utf8'));
+    document.paths!['/api/v1/example-writes/{id}'] = {
+      post: operation('createExampleWrite', {
+        parameters: [pathParameter('id'), { name: 'Idempotency-Key', in: 'header', required: true, ...header() }],
+        responses: {
+          204: { description: 'Accepted', headers: { 'X-Example': header() } },
+          401: { description: 'Refused', headers: { 'X-Example': header() } },
+        },
+      }),
     };
     writeFileSync(join(work, 'spec/openapi.yaml'), stringify(document));
+    const stale = join(work, 'src/generated/obsolete.ts');
     for (const args of [
       ['scripts/generate.ts'],
       [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json'],
@@ -128,8 +132,22 @@ assert.match(keys[0], /^[0-9a-f-]{36}$/);
 assert.equal(keys[1], 'own-key');`,
       ],
     ]) {
+      if (args[0] === '--input-type=module') {
+        // The browser entry must load without the server route index, even through transitive imports.
+        assert.equal(existsSync(join(work, 'dist/generated/routes.js')), false);
+      }
       const result = spawnSync(process.execPath, args, { cwd: work, encoding: 'utf8' });
       assert.equal(result.status, 0, `${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
+      if (args[0] === 'scripts/generate.ts') {
+        writeFileSync(join(work, 'src/generated/.DS_Store'), 'metadata');
+        const clean = spawnSync(process.execPath, ['scripts/generate.ts', '--check'], { cwd: work, encoding: 'utf8' });
+        assert.equal(clean.status, 0, clean.stderr);
+        writeFileSync(stale, 'export {};\n');
+        const check = spawnSync(process.execPath, ['scripts/generate.ts', '--check'], { cwd: work, encoding: 'utf8' });
+        assert.equal(check.status, 1);
+        assert.match(check.stderr, /obsolete\.ts/);
+        rmSync(stale);
+      }
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
