@@ -11,6 +11,7 @@ import { stringify } from 'yaml';
 import { parseSpec } from '../scripts/lib/parse.ts';
 import type { OpenAPI3 } from 'openapi-typescript';
 import { GENERATED_FILE, RELEASE_TAG, SPEC_FILE, aioRepository, pinMismatch, readPin } from '../scripts/lib/spec.ts';
+import { header, operation, pathParameter } from './support/document.ts';
 
 test('the committed document is the one the pin records', () => {
   assert.equal(pinMismatch(readPin(), readFileSync(SPEC_FILE, 'utf8')), null);
@@ -34,14 +35,9 @@ async function generatedModule(document: OpenAPI3) {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 }
 
-async function registry(
-  paths: Record<string, unknown>,
-  name: 'keyedOperations' | 'notModifiedOperations',
-  parameters: Record<string, unknown> = {},
-) {
+async function registry(paths: Record<string, unknown>, name: 'keyedOperations' | 'notModifiedOperations') {
   const document = parseSpec(readFileSync(SPEC_FILE, 'utf8'));
   Object.assign(document.paths!, paths);
-  Object.assign(document.components!.parameters!, parameters);
   const module = await generatedModule(document);
   const entries = Object.entries(module[name]);
   const keys = entries.map(([key]) => key);
@@ -49,40 +45,32 @@ async function registry(
   return Object.fromEntries(entries.filter(([key]) => Object.hasOwn(paths, key.split(' ')[1]!)));
 }
 
-test('generation includes only effective required idempotency headers in a stable runtime registry', async () => {
+test('generation includes only required idempotency headers in a stable runtime registry', async () => {
   const key = { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string' } };
   const responses = { 204: { description: 'Accepted' } };
   const paths = {
-    '/inherited/{id}': {
-      parameters: [key, { name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-      post: { responses },
-      delete: { parameters: [{ ...key, name: 'idempotency-key', required: false }], responses },
+    '/later': { put: { parameters: [{ ...key, name: 'idempotency-key' }], responses } },
+    '/direct': {
+      patch: { parameters: [key], responses },
+      delete: { parameters: [{ ...key, required: false }], responses },
     },
-    '/direct': { patch: { parameters: [key], responses } },
-    '/referenced': { put: { parameters: [{ $ref: '#/components/parameters/Key' }], responses } },
-    '/optional': { post: { parameters: [{ ...key, required: false }], responses } },
     '/query': { post: { parameters: [{ ...key, in: 'query' }], responses } },
     '/plain': { get: { responses } },
   };
-  assert.deepEqual(await registry(paths, 'keyedOperations', { Key: key }), {
-    'PATCH /direct': true,
-    'POST /inherited/{id}': true,
-    'PUT /referenced': true,
-  });
+  assert.deepEqual(await registry(paths, 'keyedOperations'), { 'PATCH /direct': true, 'PUT /later': true });
 });
 
-test('the conditional registry includes every method outside the indexed prefix', async () => {
+test('the conditional registry includes operations outside the indexed prefix', async () => {
   const responses = { 200: { description: 'Changed' }, 304: { description: 'Unchanged' } };
   const paths = {
     '/z': { get: { responses }, post: { responses: { 204: { description: 'Accepted' } } } },
     '/plain': { get: { responses: { 200: { description: 'Read' } } } },
-    '/a': { head: { responses }, options: { responses }, trace: { responses } },
+    '/a': { post: { responses }, delete: { responses } },
   };
   assert.deepEqual(await registry(paths, 'notModifiedOperations'), {
+    'DELETE /a': true,
     'GET /z': true,
-    'HEAD /a': true,
-    'OPTIONS /a': true,
-    'TRACE /a': true,
+    'POST /a': true,
   });
 });
 
@@ -115,14 +103,13 @@ test('a newly documented keyed operation generates a buildable client that suppl
     symlinkSync(join(root, 'node_modules'), join(work, 'node_modules'), 'dir');
     const document = parseSpec(readFileSync(SPEC_FILE, 'utf8'));
     document.paths!['/api/v1/example-writes/{id}'] = {
-      post: {
-        operationId: 'createExampleWrite',
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
-          { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string' } },
-        ],
-        responses: { 204: { description: 'Accepted' } },
-      },
+      post: operation('createExampleWrite', {
+        parameters: [pathParameter('id'), { name: 'Idempotency-Key', in: 'header', required: true, ...header() }],
+        responses: {
+          204: { description: 'Accepted', headers: { 'X-Example': header() } },
+          401: { description: 'Refused', headers: { 'X-Example': header() } },
+        },
+      }),
     };
     writeFileSync(join(work, 'spec/openapi.yaml'), stringify(document));
     const stale = join(work, 'src/generated/obsolete.ts');

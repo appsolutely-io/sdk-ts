@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, test } from 'node:test';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { methods } from '../scripts/lib/route-shape.ts';
+import { methods } from '../scripts/lib/reader.ts';
 import { parseSpec } from '../scripts/lib/parse.ts';
 import { MOCK_HEADER, createClient, mockOperations, type ClientOptions } from '../src/index.ts';
 import { mockTransport, type MockAnswer } from '../src/mock.ts';

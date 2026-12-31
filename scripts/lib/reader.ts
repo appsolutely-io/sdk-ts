@@ -1,8 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { core, event, inert, other, type Field, type Form, type Node, type Row } from './grammar.ts';
-import { versionedPath } from './route-shape.ts';
+import { versionedPath } from './rules.ts';
 
 type Scope = 'core' | 'other' | 'event';
+type Method = keyof (typeof core.Document.paths.forms)[0]['closed'];
 type Raw = Record<string, unknown>;
 
 export interface Operation extends Node<'Operation'> {
@@ -15,6 +16,8 @@ export interface Model {
   operations: Operation[];
   events: Node<'Event'>[];
 }
+
+export const methods = Object.keys(core.Document.paths.forms[0].closed) as Method[];
 
 const object = (value: unknown): value is Raw => typeof value === 'object' && value !== null && !Array.isArray(value);
 const filled = (value: unknown): value is Raw => object(value) && Object.keys(value).length > 0;
@@ -29,7 +32,8 @@ export const primitives: Record<'text' | 'integer' | 'fraction' | 'status', (val
 /** Names a form in messages and in the record of forms that occurred. */
 export function label(form: Form): string {
   if ('is' in form) return form.is === undefined ? 'absent' : String(form.is);
-  if ('primitive' in form) return form.primitive;
+  // Told apart from the type names, which a field may list as fixed values.
+  if ('primitive' in form) return `some ${form.primitive}`;
   if ('empty' in form) return `empty ${form.empty}`;
   if ('list' in form) return 'list';
   if ('map' in form) return `map by ${form.key}`;
@@ -109,8 +113,7 @@ export function readModel(document: unknown): { model: Model; reports: string[];
   function follow(section: string, kind: string, ref: unknown, at: string, scope: Scope) {
     const [, name = ''] = new RegExp(`^#/components/${section}/([^/]+)$`).exec(`${ref}`) ?? [];
     let target: unknown = document;
-    for (const step of ['components', section, name])
-      target = object(target) && Object.hasOwn(target, step) ? target[step] : undefined;
+    for (const step of ['components', section, name]) target = object(target) ? target[step] : undefined;
     const key = `${scope} ${kind} ${name}`;
     if (!filled(target) || active.has(key))
       return void problem(scope, `${at}: ${active.has(key) ? 'cyclic reference' : 'cannot resolve'} ${ref}`);
@@ -173,10 +176,10 @@ export function readModel(document: unknown): { model: Model; reports: string[];
     for (const name of section === 'securitySchemes' ? [] : Object.keys(entries as Raw))
       if (!occurred.has(`${section}/${name}`)) reports.push(`components ${section} ${name}: nothing refers to it`);
   const paths = root.paths ?? [];
-  const operations = paths.flatMap(([path, methods]) => {
+  const operations = paths.flatMap(([path, entries]) => {
     const scope: Scope = versionedPath(path) ? 'core' : 'other';
-    return Object.keys(core.Document.paths.forms[0].closed).flatMap((name) =>
-      methods
+    return methods.flatMap((name) =>
+      entries
         .filter(([method]) => method === name)
         .map(([method, facts]) => ({ ...facts, scope, method: method.toUpperCase(), path })),
     );

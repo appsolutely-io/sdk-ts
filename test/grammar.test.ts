@@ -4,8 +4,8 @@ import { core, event, inert, other, type Form, type Row } from '../scripts/lib/g
 import { label, primitives, readModel } from '../scripts/lib/reader.ts';
 import { answer, empty, fixture, header, operation, pinned, problem, ref, type Tree } from './support/document.ts';
 
-const document = pinned();
-const { reports, occurred } = readModel(document);
+let pin: ReturnType<typeof readModel> | undefined;
+const read = () => (pin ??= readModel(pinned()));
 
 // Names every form of a table the way the reader records the forms it meets.
 function declared(scope: string, table: Record<string, Row>): string[] {
@@ -29,6 +29,7 @@ function declared(scope: string, table: Record<string, Row>): string[] {
 for (const [scope, table] of Object.entries({ core, event, other })) {
   test(`every form of the ${scope} rows occurs in the pinned document`, () => {
     const forms = declared(scope, table);
+    const { occurred } = read();
     assert.ok(forms.length > 0);
     assert.deepEqual(
       forms.filter((name) => !occurred.has(name)),
@@ -40,13 +41,28 @@ for (const [scope, table] of Object.entries({ core, event, other })) {
 test('the reader records no form of a versioned path that the core rows do not declare', () => {
   const forms = new Set(declared('core', core));
   assert.deepEqual(
-    [...occurred].filter((name) => name.startsWith('core ') && !forms.has(name)),
+    [...read().occurred].filter((name) => name.startsWith('core ') && !forms.has(name)),
     [],
   );
 });
 
+test('no field takes free text beside a fixed string or a reference, which would hide it from the walk', () => {
+  const mixed = (forms: readonly Form[]): boolean =>
+    (forms.some((form) => 'primitive' in form && form.primitive === 'text') &&
+      forms.some((form) => 'pointer' in form || ('is' in form && typeof form.is === 'string'))) ||
+    forms.some((form) => ('list' in form && mixed(form.list)) || ('map' in form && mixed(form.map)));
+  const found = [core, event].flatMap((table) =>
+    Object.entries<Row>(table).flatMap(([kind, row]) =>
+      Object.entries(row)
+        .filter(([key, { forms }]) => mixed([...forms, ...(other[kind]?.[key]?.forms ?? [])]))
+        .map(([key]) => `${kind}.${key}`),
+    ),
+  );
+  assert.deepEqual(found, []);
+});
+
 test('the pinned document is read without a report', () => {
-  assert.deepEqual(reports, []);
+  assert.deepEqual(read().reports, []);
 });
 
 test('every field names its fact or the reason it is left out', () => {
@@ -221,27 +237,96 @@ test('no node of a versioned document can change its kind or gain a key in silen
   assert.ok(probes > 100, String(probes));
 });
 
-const wrong: Record<string, Tree> = {
-  description: ' ',
-  required: ['a', 1],
-  enum: [1],
-  const: null,
-  default: 0.5,
-  pattern: 5,
+// A value the reader takes as free text, or a flag it passes on, may change. Any other has a fixed set of values.
+test('only free values of a document can change into another value of their kind', () => {
+  const doc = edited((doc, submit) => {
+    doc.components.securitySchemes.backendClient.flows.clientCredentials.scopes = { scope: 'Text' };
+    submit.description = 'Text';
+    submit.security.push({ backendClient: ['items:read'] });
+    submit['x-aio-requires'] = 'messaging';
+    submit.responses[401].content['application/problem+json'].schema.allOf[1].properties.type = { type: 'string' };
+    Object.assign(submit, {
+      'x-aio-cursor': {
+        kind: 'page',
+        request: 'cursor',
+        response: 'next',
+        end: 'null',
+        restart: { status: 410, type: 'gone' },
+      },
+      'x-aio-conditional': { validator: 'etag', request_header: 'If-None-Match', cache: 'private' },
+      'x-aio-idempotency': { header: 'Key', replayed_header: 'Replayed', retention_hours: 24, max_length: 9 },
+    });
+    Object.assign(doc.components.schemas.Result.properties, {
+      name: { type: 'string', format: 'date-time', 'x-aio-sensitive': true },
+      free: { type: 'object', additionalProperties: true },
+      map: { type: 'object', additionalProperties: { type: 'string' } },
+      without: { not: { required: ['a'] } },
+    });
+    doc.components.schemas.Payload.properties.name = { type: 'string', format: 'uuid', 'x-aio-sensitive': true };
+  });
+  assert.deepEqual(readModel(doc).reports, []);
+  const free = new Set<string>();
+  const visit = (node: Tree, name: string): void => {
+    for (const [key, value] of Object.entries<Tree>(node)) {
+      const own = Array.isArray(node) ? name : `${name.split(' ').at(-1)} ${key}`;
+      if (typeof value === 'object') {
+        visit(value, own);
+        continue;
+      }
+      node[key] = typeof value === 'string' ? 'other' : typeof value === 'number' ? value / 2 + 0.25 : !value;
+      try {
+        if (!readModel(doc).reports.length) free.add(own);
+      } catch {
+        // Refused, so the value is one of a fixed set.
+      }
+      node[key] = value;
+    }
+  };
+  visit(doc, '');
+  assert.deepEqual([...free].sort(), [
+    ...['200 description', '2XX description', '304 description', '401 description', '410 description'],
+    ...['EventId description', 'EventId name', 'Id description'],
+    ...['access_token_renewal from_fraction', 'access_token_renewal to_fraction'],
+    ...['backendClient description', 'clientCredentials tokenUrl', 'formEntryBearer description'],
+    ...['get operationId', 'get summary', 'get tags', 'info description', 'info title', 'info version'],
+    ...['not required', 'parameters description', 'parameters name', 'parameters required'],
+    ...['post description', 'post operationId', 'post summary', 'post tags', 'problem_types 429'],
+    ...['restart type', 'scopes scope', 'security backendClient', 'tags name'],
+    ...['x-aio-conditional cache', 'x-aio-conditional request_header', 'x-aio-conditional validator'],
+    ...['x-aio-cursor end', 'x-aio-cursor request', 'x-aio-cursor response'],
+    ...['x-aio-idempotency header', 'x-aio-idempotency replayed_header', 'x-aio-retry same_key'],
+  ]);
+});
+
+const kinds: Record<string, Tree> = {
+  text: 'a',
+  blank: ' ',
+  integer: 1,
+  fraction: 0.5,
+  null: null,
+  true: true,
+  false: false,
+  'empty list': [],
+  'empty map': {},
+  map: { a: 'b' },
 };
-const right: Record<string, Tree[]> = {
-  description: ['Text'],
-  required: [['a', 'b']],
-  enum: [['a', null]],
-  const: ['a', 1, true, false],
-  default: ['a', 1, true, false],
-  pattern: ['^/'],
+const lists = Object.entries(kinds).map(([name, value]) => [`list of ${name}`, [value]]);
+const values: Record<string, Tree> = { ...kinds, ...Object.fromEntries(lists), 'nested list': [['a']] };
+const flexible = ['text', 'integer', 'true', 'false'];
+const kindsOf: Record<string, string[]> = {
+  description: ['text'],
+  required: ['list of text'],
+  enum: ['list of text', 'list of null'],
+  const: flexible,
+  default: flexible,
+  pattern: ['text'],
 };
 const parameterValue =
   (location: string) =>
   (schema: Tree): Edit =>
   (_, submit) =>
     Object.assign(submit.parameters.find((entry: Tree) => entry.in === location).schema, schema);
+const bounds = ['minimum', 'maximum', 'minLength', 'maxLength', 'minItems', 'maxItems'];
 const roles: Record<string, (schema: Tree) => Edit> = {
   path: parameterValue('path'),
   query: parameterValue('query'),
@@ -254,15 +339,19 @@ const roles: Record<string, (schema: Tree) => Edit> = {
       map: { type: 'object', additionalProperties: { type: 'string', ...schema } },
     }),
 };
-for (const key of Object.keys(inert)) {
+for (const key of ['description', 'required', 'enum', 'const', 'default', 'pattern', ...bounds])
   test(`${key} constrains any schema and is checked for its kind`, () => {
-    for (const [role, edit] of Object.entries(roles)) {
-      for (const value of right[key] ?? [3]) assert.doesNotThrow(() => readModel(edited(edit({ [key]: value }))), role);
-      const bad = key in wrong ? wrong[key] : 0.5;
-      assert.throws(() => readModel(edited(edit({ [key]: bad }))), new RegExp(`${key}[^:]*: expected`), role);
-    }
+    for (const [role, edit] of Object.entries(roles))
+      for (const [kind, value] of Object.entries(values)) {
+        const read = () => readModel(edited(edit({ [key]: value })));
+        if ((kindsOf[key] ?? ['integer']).includes(kind)) assert.doesNotThrow(read, `${role} ${kind}`);
+        else assert.throws(read, new RegExp(`${key}[^:]*: expected`), `${role} ${kind}`);
+      }
   });
-}
+
+test('no other field may stand on any schema', () => {
+  assert.deepEqual(Object.keys(inert), ['description', 'required', 'enum', 'const', 'default', 'pattern', ...bounds]);
+});
 
 for (const [name, edit] of Object.entries<Edit>({
   'another success status': (_, submit) => (submit.responses[206] = answer()),
@@ -334,6 +423,23 @@ refuses(
   (_, submit) => (submit.responses[200].headers.More = ref('Absent', 'headers')),
   /More: cannot resolve/,
 );
+refuses(
+  'an inline body',
+  (_, submit) =>
+    (submit.requestBody.content['application/json'].schema = { type: 'object', properties: { a: { type: 'string' } } }),
+  /schema: expected Input \$ref, found/,
+);
+refuses(
+  'a range of statuses in the retry advice',
+  (_, submit) => (submit['x-aio-retry'].problem_types = { '4XX': ['slow'] }),
+  /problem_types: expected status as a key, found "4XX"/,
+);
+refuses(
+  'an unknown format in the query',
+  (_, submit) => (submit.parameters[1].schema.format = 'time'),
+  /schema format: expected absent or date-time, found "time"/,
+);
+refuses('an exclusion in an input', property({ not: { required: ['a'] } }, 'Payload'), /name: unsupported not/);
 refuses('a list in an answer header', (doc) => (doc.components.headers.Id.schema.type = 'array'), /expected string/);
 refuses('an address format in a header', (doc) => (doc.components.headers.Id.schema.format = 'uri'), /expected absent/);
 refuses('a sensitive header', (doc) => (doc.components.headers.Id['x-aio-sensitive'] = true), /x-aio-sensitive/);
@@ -360,7 +466,7 @@ refuses('an empty path item', (doc) => (doc.paths['/api/v1/none'] = {}), /none: 
 refuses(
   'a missing operationId',
   (_, submit) => delete submit.operationId,
-  /items\/\{id\} post operationId: expected text/,
+  /items\/\{id\} post operationId: expected some text/,
 );
 refuses('missing responses', (_, submit) => delete submit.responses, /submit responses: expected/);
 refuses(
@@ -446,11 +552,22 @@ test('an outside path reads what it adds, and a versioned path does not', () => 
   assert.throws(() => readModel(doc), /versioned security 0: expected Member bearerAuth or Backend backendClient,/);
 });
 
+test('a form outside the versioned paths declares its fields in place', () => {
+  const doc = fixture();
+  const body = (schema: Tree) => ({ required: true, content: { 'application/x-www-form-urlencoded': { schema } } });
+  doc.paths['/status'].get.requestBody = body({ type: 'object', properties: { a: { type: 'string' } } });
+  assert.deepEqual(readModel(doc).reports, []);
+  doc.paths['/status'].get.requestBody = body(ref('Payload'));
+  assert.match(readModel(doc).reports.join(), /schema: expected Input properties, found/);
+});
+
 test('an event may hold what an input or an answer may hold, and other shapes are reported', () => {
   const doc = fixture();
   const notice = doc.components.schemas.Notice.properties;
   notice.input = { type: 'object', additionalProperties: false };
   notice.output = { oneOf: [{ type: 'null' }, { type: 'object', additionalProperties: false }] };
+  assert.deepEqual(readModel(doc).reports, []);
+  doc.components.parameters.EventId.schema.maxLength = 9;
   assert.deepEqual(readModel(doc).reports, []);
   notice.name = { type: 'string', format: 'iri' };
   assert.match(readModel(doc).reports.join(), /Notice properties name format: expected/);

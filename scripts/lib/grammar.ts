@@ -65,7 +65,6 @@ const schema = {
   additionalProperties: fact('values', absent),
   allOf: fact('allOf', absent),
   oneOf: fact('oneOf', absent),
-  not: no('names what is absent and declares no field', absent),
 };
 const operation = node('Operation');
 
@@ -239,7 +238,7 @@ export const event = {
     ...all(delivery, { in: any('header'), name: text, description: text, required: any(true) }),
     ...all(delivery, { schema: node('Event value'), 'x-aio-sensitive': [absent, ...any(true)] }),
   },
-  'Event value': { ...schema, type: no(shape, ...any('string', 'integer')) },
+  'Event value': { $ref: schema.$ref, type: no(shape, ...any('string', 'integer')) },
 } satisfies Record<string, Row>;
 
 /** What the remaining paths use beyond the core rows. They are reported and never forwarded. */
