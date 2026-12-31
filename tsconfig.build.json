@@ -8,5 +8,5 @@
     "declaration": true,
     "types": []
   },
-  "include": ["src"]
+  "include": ["src/index.ts"]
 }

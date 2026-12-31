@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -146,7 +146,7 @@ assert.equal(keys[1], 'own-key');`,
     ]) {
       if (args[0] === '--input-type=module') {
         // The browser entry must load without the server route index, even through transitive imports.
-        rmSync(join(work, 'dist/generated/routes.js'));
+        assert.equal(existsSync(join(work, 'dist/generated/routes.js')), false);
       }
       const result = spawnSync(process.execPath, args, { cwd: work, encoding: 'utf8' });
       assert.equal(result.status, 0, `${args.join(' ')}\n${result.stdout}\n${result.stderr}`);

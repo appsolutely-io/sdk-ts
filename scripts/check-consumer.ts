@@ -116,6 +116,10 @@ try {
   if (tarball === undefined) {
     throw new Error('pnpm pack produced no tarball');
   }
+  const files = execFileSync('tar', ['-tzf', join(work, tarball)], { encoding: 'utf8' }).split('\n');
+  if (!files.includes('package/dist/index.js')) throw new Error('Missing client entry in the packed file list');
+  if (files.some((file) => file.startsWith('package/dist/generated/routes.')))
+    throw new Error('The packed client contains the unused internal route index');
   const aliasWork = join(work, 'alias');
   mkdirSync(aliasWork);
   run('npm', ['pack', '--ignore-scripts', '--pack-destination', aliasWork], ALIAS_DIRECTORY);
